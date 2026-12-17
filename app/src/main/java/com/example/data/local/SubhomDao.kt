@@ -1,0 +1,161 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface SubhomDao {
+    // Products
+    @Query("SELECT * FROM products ORDER BY createdAtMillis DESC")
+    fun observeAllProducts(): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products WHERE id = :id")
+    fun observeProductById(id: Long): Flow<ProductEntity?>
+
+    @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
+    suspend fun getProductById(id: Long): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE stockQty <= :threshold ORDER BY stockQty ASC")
+    fun observeLowStockProducts(threshold: Int = 5): Flow<List<ProductEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProduct(product: ProductEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProducts(products: List<ProductEntity>)
+
+    @Update
+    suspend fun updateProduct(product: ProductEntity)
+
+    @Query("DELETE FROM products WHERE id = :id")
+    suspend fun deleteProductById(id: Long)
+
+    // 2-Day (48 hours) Out-of-Stock Auto-Delete Rule
+    @Query("DELETE FROM products WHERE stockQty <= 0 AND outOfStockSinceMillis IS NOT NULL AND outOfStockSinceMillis <= :cutoffMillis")
+    suspend fun purgeExpiredOutOfStockProducts(cutoffMillis: Long): Int
+
+    @Query("SELECT COUNT(*) FROM products")
+    suspend fun getProductCount(): Int
+
+    // Cart
+    @Query("SELECT * FROM cart_items ORDER BY id DESC")
+    fun observeCartItems(): Flow<List<CartItemEntity>>
+
+    @Query("SELECT * FROM cart_items WHERE productId = :productId AND selectedVariant = :variant LIMIT 1")
+    suspend fun findCartItem(productId: Long, variant: String): CartItemEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCartItem(item: CartItemEntity)
+
+    @Update
+    suspend fun updateCartItem(item: CartItemEntity)
+
+    @Query("DELETE FROM cart_items WHERE id = :id")
+    suspend fun deleteCartItem(id: Long)
+
+    @Query("DELETE FROM cart_items")
+    suspend fun clearCart()
+
+    // Orders
+    @Query("SELECT * FROM orders ORDER BY createdAtMillis DESC")
+    fun observeOrders(): Flow<List<OrderEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrder(order: OrderEntity): Long
+
+    @Update
+    suspend fun updateOrder(order: OrderEntity)
+
+    // Reviews
+    @Query("SELECT * FROM reviews WHERE productId = :productId ORDER BY createdAtMillis DESC")
+    fun observeReviewsForProduct(productId: Long): Flow<List<ReviewEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReview(review: ReviewEntity)
+
+    // Supplier Onboarding
+    @Query("SELECT * FROM supplier_profile WHERE id = 1")
+    fun observeSupplierProfile(): Flow<SupplierProfileEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSupplierProfile(profile: SupplierProfileEntity)
+
+    // Delivery Partners
+    @Query("SELECT * FROM delivery_partners ORDER BY id DESC")
+    fun observeDeliveryPartners(): Flow<List<DeliveryPartnerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDeliveryPartner(partner: DeliveryPartnerEntity)
+
+    @Update
+    suspend fun updateDeliveryPartner(partner: DeliveryPartnerEntity)
+
+    // Followed Shops / Mall
+    @Query("SELECT * FROM followed_shops ORDER BY followersCount DESC")
+    fun observeFollowedShops(): Flow<List<FollowedShopEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertShops(shops: List<FollowedShopEntity>)
+
+    @Update
+    suspend fun updateShop(shop: FollowedShopEntity)
+
+    // Customer Inquiries
+    @Query("SELECT * FROM inquiries ORDER BY createdAtMillis DESC")
+    fun observeInquiries(): Flow<List<InquiryMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInquiry(inquiry: InquiryMessageEntity)
+
+    @Update
+    suspend fun updateInquiry(inquiry: InquiryMessageEntity)
+
+    // Double-Entry Wallet Ledger
+    @Query("SELECT * FROM wallet_ledger ORDER BY createdAtMillis DESC, id DESC")
+    fun observeLedgerEntries(): Flow<List<WalletLedgerEntryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLedgerEntries(entries: List<WalletLedgerEntryEntity>): List<Long>
+
+    @Query("SELECT COUNT(*) FROM wallet_ledger WHERE referenceOrderNumber = :orderNumber")
+    suspend fun countLedgerEntriesForOrder(orderNumber: String): Int
+
+    // App Update Audit History
+    @Query("SELECT * FROM update_history ORDER BY checkedAtMillis DESC, id DESC")
+    fun observeUpdateHistory(): Flow<List<AppUpdateRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUpdateRecord(record: AppUpdateRecordEntity)
+
+    // Account Deletion & Personal Data Erasure
+    @Query("DELETE FROM orders")
+    suspend fun clearOrders()
+
+    @Query("DELETE FROM reviews")
+    suspend fun clearReviews()
+
+    @Query("DELETE FROM supplier_profile")
+    suspend fun clearSupplierProfile()
+
+    @Query("DELETE FROM delivery_partners")
+    suspend fun clearDeliveryPartners()
+
+    @Query("DELETE FROM inquiries")
+    suspend fun clearInquiries()
+
+    @Query("DELETE FROM wallet_ledger")
+    suspend fun clearWalletLedger()
+
+    @Query("DELETE FROM update_history")
+    suspend fun clearUpdateHistory()
+
+    @Query("UPDATE products SET isWishlisted = 0, isShared = 0, sharedAtMillis = NULL, isViewed = 0, viewedAtMillis = NULL")
+    suspend fun resetProductActivity()
+
+    @Query("UPDATE followed_shops SET isFollowed = 0")
+    suspend fun resetFollowedShops()
+}

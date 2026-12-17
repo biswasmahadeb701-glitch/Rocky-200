@@ -1,0 +1,314 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+@Database(
+    entities = [
+        ProductEntity::class,
+        CartItemEntity::class,
+        OrderEntity::class,
+        ReviewEntity::class,
+        SupplierProfileEntity::class,
+        DeliveryPartnerEntity::class,
+        FollowedShopEntity::class,
+        InquiryMessageEntity::class,
+        WalletLedgerEntryEntity::class,
+        AppUpdateRecordEntity::class
+    ],
+    version = 2,
+    exportSchema = false
+)
+abstract class SubhomDatabase : RoomDatabase() {
+    abstract fun subhomDao(): SubhomDao
+    abstract fun productDao(): ProductDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: SubhomDatabase? = null
+
+        private val seedMutex = Mutex()
+
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `wallet_ledger` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `idempotencyKey` TEXT NOT NULL,
+                        `accountType` TEXT NOT NULL,
+                        `entryType` TEXT NOT NULL,
+                        `amountInr` REAL NOT NULL,
+                        `gstComponentInr` REAL NOT NULL,
+                        `tcsComponentInr` REAL NOT NULL,
+                        `tdsComponentInr` REAL NOT NULL,
+                        `referenceOrderNumber` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_wallet_ledger_idempotencyKey` ON `wallet_ledger` (`idempotencyKey`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `update_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `versionCode` INTEGER NOT NULL,
+                        `versionName` TEXT NOT NULL,
+                        `releaseChannel` TEXT NOT NULL,
+                        `sha256` TEXT NOT NULL,
+                        `releaseNotes` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `checkedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        fun getInstance(context: Context): SubhomDatabase {
+            return INSTANCE ?: synchronized(this) {
+                val instance = Room.databaseBuilder(
+                    context.applicationContext,
+                    SubhomDatabase::class.java,
+                    "subhom_bazaar_db"
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .addCallback(SeedCallback())
+                    .build()
+                INSTANCE = instance
+                instance
+            }
+        }
+
+        private class SeedCallback : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                super.onCreate(db)
+                CoroutineScope(Dispatchers.IO).launch {
+                    INSTANCE?.subhomDao()?.let { dao ->
+                        seedInitialCatalog(dao)
+                    }
+                }
+            }
+        }
+
+        suspend fun seedInitialCatalog(dao: SubhomDao) = seedMutex.withLock {
+            if (dao.getProductCount() > 0) return@withLock
+            val now = System.currentTimeMillis()
+            val seedProducts = listOf(
+                ProductEntity(
+                    title = "Royal Jamdani Handloom Silk Saree",
+                    description = "Authentic Kolkata Tant & Jamdani festive silk weave with pure gold zari border. Suitable for Durga Puja, weddings, and international gifting.",
+                    category = "Sarees & Ethnic",
+                    supplierName = "Biswas Heritage Looms, Kolkata",
+                    supplierGstVerified = true,
+                    basePriceInr = 3999.0,
+                    discountPercent = 55,
+                    sellingPriceInr = 1799.0,
+                    defaultMarginInr = 400.0,
+                    gstRatePercent = 5,
+                    stockQty = 28,
+                    isInternationalShipping = true,
+                    drawableKey = "saree",
+                    rating = 4.8,
+                    reviewCount = 214,
+                    isWishlisted = true,
+                    isShared = true,
+                    sharedAtMillis = now - 86_400_000L,
+                    isViewed = true,
+                    viewedAtMillis = now - 3_600_000L,
+                    variantsCsv = "Free Size,Magenta Gold,Crimson Gold",
+                    isLiveSalePinned = true
+                ),
+                ProductEntity(
+                    title = "Bengali Gold Filigree Bridal Necklace Set",
+                    description = "Handcrafted micro-gold plated filigree choker with matching jhumka earrings. Anti-tarnish festive finish with gift box.",
+                    category = "Jewelry & Accessories",
+                    supplierName = "Rajlakshi Jewels Studio",
+                    supplierGstVerified = true,
+                    basePriceInr = 2499.0,
+                    discountPercent = 60,
+                    sellingPriceInr = 999.0,
+                    defaultMarginInr = 300.0,
+                    gstRatePercent = 3,
+                    stockQty = 42,
+                    isInternationalShipping = true,
+                    drawableKey = "jewelry",
+                    rating = 4.7,
+                    reviewCount = 168,
+                    isWishlisted = true,
+                    isViewed = true,
+                    viewedAtMillis = now - 7_200_000L,
+                    variantsCsv = "Standard,Antique Gold,Rose Gold",
+                    isLiveSalePinned = true
+                ),
+                ProductEntity(
+                    title = "Festive Ethnic Clutch, Mojari & Watch Combo",
+                    description = "Curated 3-piece festive accessory set featuring embroidered mojari shoes, satin clutch, and rose-gold wristwatch. High dropship margin item.",
+                    category = "Dropship Specials",
+                    supplierName = "Subhom Accessories Hub",
+                    supplierGstVerified = true,
+                    basePriceInr = 2999.0,
+                    discountPercent = 50,
+                    sellingPriceInr = 1499.0,
+                    defaultMarginInr = 500.0,
+                    gstRatePercent = 12,
+                    stockQty = 19,
+                    isInternationalShipping = true,
+                    drawableKey = "accessories",
+                    rating = 4.6,
+                    reviewCount = 95,
+                    isShared = true,
+                    sharedAtMillis = now - 86_400_000L,
+                    variantsCsv = "UK 6,UK 7,UK 8,Ivory Gold",
+                    isLiveSalePinned = true
+                ),
+                ProductEntity(
+                    title = "Poila Boishakh Festive Tangail Cotton Saree",
+                    description = "Breathable pure cotton handloom saree in crimson and ivory weave. Direct factory pricing for resellers and boutiques.",
+                    category = "Sarees & Ethnic",
+                    supplierName = "Shantipur Weavers Co-op",
+                    supplierGstVerified = false,
+                    basePriceInr = 1899.0,
+                    discountPercent = 58,
+                    sellingPriceInr = 799.0,
+                    defaultMarginInr = 250.0,
+                    gstRatePercent = 5,
+                    stockQty = 54,
+                    isInternationalShipping = false,
+                    drawableKey = "saree",
+                    rating = 4.5,
+                    reviewCount = 87,
+                    isViewed = true,
+                    viewedAtMillis = now - 14_400_000L,
+                    variantsCsv = "Free Size,Red Ivory"
+                ),
+                ProductEntity(
+                    title = "Kundan Pearl Festive Bangles & Ring Set",
+                    description = "Lightweight festive bangle stack with adjustable pearl ring. Ideal for Kali Puja, Diwali, and wedding gifting.",
+                    category = "Jewelry & Accessories",
+                    supplierName = "Rajlakshi Jewels Studio",
+                    supplierGstVerified = true,
+                    basePriceInr = 1299.0,
+                    discountPercent = 62,
+                    sellingPriceInr = 499.0,
+                    defaultMarginInr = 150.0,
+                    gstRatePercent = 3,
+                    stockQty = 0, // Demonstrates Out-of-Stock badge & 48h auto-delete countdown
+                    outOfStockSinceMillis = now - 10_800_000L, // 3 hours out of stock (kept for 45h more)
+                    isInternationalShipping = true,
+                    drawableKey = "jewelry",
+                    rating = 4.4,
+                    reviewCount = 63,
+                    isWishlisted = true,
+                    variantsCsv = "2.4,2.6,2.8"
+                ),
+                ProductEntity(
+                    title = "Export-Grade Luxury Watch & Leather Wallet Set",
+                    description = "Premium boxed gift set ready for domestic India & international export dropshipping across UK, US, UAE & Bangladesh.",
+                    category = "International Export",
+                    supplierName = "Mahadeb Global Exports",
+                    supplierGstVerified = true,
+                    basePriceInr = 4500.0,
+                    discountPercent = 56,
+                    sellingPriceInr = 1980.0,
+                    defaultMarginInr = 2000.0,
+                    gstRatePercent = 18,
+                    stockQty = 15,
+                    isInternationalShipping = true,
+                    drawableKey = "accessories",
+                    rating = 4.9,
+                    reviewCount = 132,
+                    isShared = true,
+                    sharedAtMillis = now - 172_800_000L,
+                    variantsCsv = "Tan Brown,Midnight Black"
+                )
+            )
+            dao.insertProducts(seedProducts)
+
+            dao.insertShops(
+                listOf(
+                    FollowedShopEntity(
+                        shopName = "Mahadeb Official Flagship",
+                        category = "Sarees, Ethnic & Export",
+                        city = "Kolkata, West Bengal",
+                        rating = 4.9,
+                        followersCount = 12400,
+                        isGstVerified = true,
+                        isFollowed = true
+                    ),
+                    FollowedShopEntity(
+                        shopName = "Rajlakshi Jewels Studio",
+                        category = "Filigree & Bridal Jewelry",
+                        city = "Howrah, West Bengal",
+                        rating = 4.8,
+                        followersCount = 8750,
+                        isGstVerified = true,
+                        isFollowed = true
+                    ),
+                    FollowedShopEntity(
+                        shopName = "Subhom Accessories Hub",
+                        category = "Watches, Bags & Footwear",
+                        city = "Salt Lake, Kolkata",
+                        rating = 4.7,
+                        followersCount = 6320,
+                        isGstVerified = true,
+                        isFollowed = false
+                    ),
+                    FollowedShopEntity(
+                        shopName = "Shantipur Weavers Co-op",
+                        category = "Non-GST (EID) Handloom",
+                        city = "Nadia, West Bengal",
+                        rating = 4.6,
+                        followersCount = 4190,
+                        isGstVerified = false,
+                        isFollowed = false
+                    )
+                )
+            )
+
+            dao.insertDeliveryPartner(
+                DeliveryPartnerEntity(
+                    fullName = "Subhom Express Kolkata",
+                    phone = "9073858424",
+                    vehicleType = "Two-Wheeler & Mini Van",
+                    licenseNumber = "WB-02-DL-2026901",
+                    servicePincodes = "700001, 700091, 711101, All India",
+                    isAvailable = true,
+                    codCollectedInr = 0.0
+                )
+            )
+
+            dao.upsertSupplierProfile(
+                SupplierProfileEntity(
+                    id = 1,
+                    businessName = "Mahadeb Rajlakshi Biswas Subhom",
+                    mobile = "9073858424",
+                    email = "Biswasmhadeb701@gmail.com",
+                    pickupAddress = "Kolkata, West Bengal, India",
+                    verificationStatus = "Incomplete",
+                    completedStep = 0
+                )
+            )
+
+            dao.insertInquiry(
+                InquiryMessageEntity(
+                    customerName = "Ananya Sen (Kolkata)",
+                    message = "Is bulk Jamdani saree dropshipping available for international delivery?",
+                    reply = "Yes! Tap Dropship & Earn on any product or contact 9073858424 on WhatsApp.",
+                    channel = "WhatsApp"
+                )
+            )
+        }
+    }
+}

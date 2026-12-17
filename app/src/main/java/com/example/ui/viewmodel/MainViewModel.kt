@@ -1,0 +1,713 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.local.*
+import com.example.data.repository.FinancialLedgerCalculator
+import com.example.data.repository.InventoryRepository
+import com.example.data.repository.SubhomRepository
+import com.example.update.*
+import com.example.util.AppHealthMonitor
+import com.example.util.DeviceActions
+import com.example.util.HealthSnapshot
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.io.File
+
+enum class SortOption(val label: String) {
+    NEWEST("Newest"),
+    POPULAR("Popular"),
+    PRICE_LOW("Price: Low to High"),
+    PRICE_HIGH("Price: High to Low")
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val db = SubhomDatabase.getInstance(application)
+    private val prefs = AppPreferences(application)
+    private val inventoryRepo = InventoryRepository(db.productDao())
+    private val repo = SubhomRepository(db.subhomDao(), prefs, inventoryRepo)
+    private val updateManager = AppUpdateManager(application)
+    private var downloadJob: Job? = null
+
+    val settings: StateFlow<UserSettingsState> = repo.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettingsState())
+
+    val allProducts: StateFlow<List<ProductEntity>> = repo.products
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val lowStockProducts: StateFlow<List<ProductEntity>> = repo.lowStockProducts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cartItems: StateFlow<List<CartItemEntity>> = repo.cartItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val orders: StateFlow<List<OrderEntity>> = repo.orders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val supplierProfile: StateFlow<SupplierProfileEntity?> = repo.supplierProfile
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val deliveryPartners: StateFlow<List<DeliveryPartnerEntity>> = repo.deliveryPartners
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val followedShops: StateFlow<List<FollowedShopEntity>> = repo.followedShops
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val inquiries: StateFlow<List<InquiryMessageEntity>> = repo.inquiries
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val ledgerEntries: StateFlow<List<WalletLedgerEntryEntity>> = repo.ledgerEntries
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val updateHistory: StateFlow<List<AppUpdateRecordEntity>> = repo.updateHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    val healthSnapshot: StateFlow<HealthSnapshot> = AppHealthMonitor.snapshot
+
+    private val safeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        AppHealthMonitor.recordRecovered(
+            source = "ViewModel",
+            issue = throwable.message ?: throwable::class.java.simpleName,
+            recoveryAction = "Isolated coroutine error and preserved app state"
+        )
+    }
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow("All")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _sortOption = MutableStateFlow(SortOption.NEWEST)
+    val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
+
+    private val _inStockOnly = MutableStateFlow(false)
+    val inStockOnly: StateFlow<Boolean> = _inStockOnly.asStateFlow()
+
+    private val _internationalOnly = MutableStateFlow(false)
+    val internationalOnly: StateFlow<Boolean> = _internationalOnly.asStateFlow()
+
+    private val _shareDialogProduct = MutableStateFlow<ProductEntity?>(null)
+    val shareDialogProduct: StateFlow<ProductEntity?> = _shareDialogProduct.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    val filteredProducts: StateFlow<List<ProductEntity>> = combine(
+        allProducts,
+        _searchQuery,
+        _selectedCategory,
+        _sortOption,
+        _inStockOnly,
+        _internationalOnly
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val products = values[0] as List<ProductEntity>
+        val query = (values[1] as String).trim()
+        val category = values[2] as String
+        val sort = values[3] as SortOption
+        val inStock = values[4] as Boolean
+        val intl = values[5] as Boolean
+
+        products.filter { p ->
+            (query.isEmpty() ||
+                p.title.contains(query, ignoreCase = true) ||
+                p.category.contains(query, ignoreCase = true) ||
+                p.supplierName.contains(query, ignoreCase = true)) &&
+                (category == "All" || p.category.equals(category, ignoreCase = true)) &&
+                (!inStock || p.stockQty > 0) &&
+                (!intl || p.isInternationalShipping)
+        }.let { list ->
+            when (sort) {
+                SortOption.NEWEST -> list.sortedByDescending { it.createdAtMillis }
+                SortOption.POPULAR -> list.sortedByDescending { it.reviewCount }
+                SortOption.PRICE_LOW -> list.sortedBy { it.sellingPriceInr }
+                SortOption.PRICE_HIGH -> list.sortedByDescending { it.sellingPriceInr }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch(safeExceptionHandler) {
+            SubhomDatabase.seedInitialCatalog(db.subhomDao())
+            val purged = repo.purgeExpiredOutOfStock()
+            if (purged > 0) {
+                emitToast("$purged expired out-of-stock item(s) removed after 48 hours")
+            }
+            AppHealthMonitor.runSelfCheck(getApplication(), db.subhomDao().getProductCount())
+            val currentSettings = prefs.settingsFlow.first()
+            if (currentSettings.autoCheckUpdates) {
+                checkForAppUpdate(manual = false, overrideUrl = currentSettings.updateFeedUrl)
+            }
+        }
+    }
+
+    fun emitToast(message: String) {
+        _toastEvents.tryEmit(message)
+    }
+
+    fun setSearchQuery(q: String) { _searchQuery.value = q }
+    fun setCategory(cat: String) { _selectedCategory.value = cat }
+    fun setSortOption(opt: SortOption) { _sortOption.value = opt }
+    fun setInStockOnly(enabled: Boolean) { _inStockOnly.value = enabled }
+    fun setInternationalOnly(enabled: Boolean) { _internationalOnly.value = enabled }
+
+    fun observeProduct(id: Long): Flow<ProductEntity?> = repo.observeProduct(id)
+    fun observeReviews(productId: Long): Flow<List<ReviewEntity>> = repo.observeReviews(productId)
+
+    fun toggleWishlist(product: ProductEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.toggleWishlist(product)
+            emitToast(if (!product.isWishlisted) "Added to Wishlist" else "Removed from Wishlist")
+        }
+    }
+
+    fun markViewed(product: ProductEntity) {
+        viewModelScope.launch(safeExceptionHandler) { repo.markProductViewed(product) }
+    }
+
+    fun shareProductForDropship(product: ProductEntity, margin: Double) {
+        _shareDialogProduct.value = product
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.markProductShared(product, margin)
+        }
+    }
+
+    fun recordDropshipShare(product: ProductEntity, margin: Double) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.markProductShared(product, margin)
+            emitToast("Shared with ₹${margin.toInt()} reseller margin")
+        }
+    }
+
+    fun dismissShareDialog() {
+        _shareDialogProduct.value = null
+    }
+
+    fun addToCart(product: ProductEntity, variant: String, customMargin: Double = 0.0) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.addToCart(product, variant, customMargin)
+            emitToast("Added ${product.title} to Cart")
+        }
+    }
+
+    fun updateCartQty(item: CartItemEntity, delta: Int) {
+        viewModelScope.launch(safeExceptionHandler) { repo.updateCartQty(item, delta) }
+    }
+
+    fun placeOrder(address: String, shippingScope: String, paymentMethod: String) {
+        val currentCart = cartItems.value
+        if (currentCart.isEmpty()) return
+        val currentSettings = settings.value
+        val supplier = supplierProfile.value
+        val gstOrEid = when {
+            supplier?.hasGst == true && supplier.gstin.isNotBlank() -> supplier.gstin
+            supplier?.enrolmentId?.isNotBlank() == true -> "EID: ${supplier.enrolmentId}"
+            else -> "19AABCM1234F1Z5"
+        }
+
+        viewModelScope.launch(safeExceptionHandler) {
+            val order = repo.placeOrder(
+                cart = currentCart,
+                allProducts = allProducts.value,
+                address = address,
+                shippingScope = shippingScope,
+                paymentMethod = paymentMethod,
+                sellerGstinOrEid = gstOrEid
+            )
+            val isUpiOrOnline = paymentMethod == "UPI" || paymentMethod == "CARD_NETBANKING"
+            if (isUpiOrOnline && currentSettings.upiSoundEnabled) {
+                DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = currentSettings.soundTone)
+            } else if (paymentMethod == "COD" && currentSettings.codSoundEnabled) {
+                DeviceActions.playVerifiedPaymentChime(isUpi = false, tonePreset = currentSettings.soundTone)
+            }
+            if (currentSettings.orderConfirmNotif) {
+                DeviceActions.showLocalNotification(
+                    getApplication(),
+                    "Order Confirmed • ${order.orderNumber}",
+                    "₹${order.totalAmountInr.toInt()} via $paymentMethod • Invoice ${order.gstInvoiceNumber}"
+                )
+            }
+            emitToast("Order ${order.orderNumber} confirmed! GST Bill ready.")
+        }
+    }
+
+    fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.advanceOrderStatus(order, nextStatus)
+            if (settings.value.dispatchNotif) {
+                DeviceActions.showLocalNotification(
+                    getApplication(),
+                    "Order ${order.orderNumber}: $nextStatus",
+                    order.itemsSummary
+                )
+            }
+            emitToast("Order updated to $nextStatus")
+        }
+    }
+
+    fun assignDeliveryPartner(order: OrderEntity, partnerName: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.assignDeliveryPartner(order, partnerName)
+            emitToast("Assigned $partnerName to ${order.orderNumber}")
+        }
+    }
+
+    fun requestReturn(order: OrderEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.requestOrderReturn(order)
+            emitToast("Return & refund requested for ${order.orderNumber}")
+        }
+    }
+
+    fun addReview(product: ProductEntity, rating: Int, comment: String, photoUri: String?) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.addReview(product, settings.value.userName, rating, comment, photoUri)
+            emitToast("Review published!")
+        }
+    }
+
+    fun saveSupplierProfile(profile: SupplierProfileEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.saveSupplierProfile(profile)
+            emitToast("Supplier verification saved")
+        }
+    }
+
+    fun addOrUpdateProduct(product: ProductEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.addOrUpdateProduct(product)
+            if (product.isLiveSalePinned && settings.value.liveSaleNotif) {
+                DeviceActions.showLocalNotification(
+                    getApplication(),
+                    "LIVE SALE • ${product.title}",
+                    "Now at ₹${product.sellingPriceInr.toInt()} (${product.discountPercent}% OFF)"
+                )
+            }
+            emitToast("Catalog updated: ${product.title}")
+        }
+    }
+
+    fun updateProductStock(productId: Long, newStockQty: Int) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.updateProductStock(productId, newStockQty)
+            emitToast("Inventory stock updated")
+        }
+    }
+
+    fun deleteProduct(productId: Long) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.deleteProduct(productId)
+            emitToast("Product removed from catalog")
+        }
+    }
+
+    fun registerDeliveryPartner(fullName: String, phone: String, vehicle: String, license: String, pincodes: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.addDeliveryPartner(
+                DeliveryPartnerEntity(
+                    fullName = fullName,
+                    phone = phone,
+                    vehicleType = vehicle,
+                    licenseNumber = license,
+                    servicePincodes = pincodes
+                )
+            )
+            emitToast("Delivery partner $fullName registered")
+        }
+    }
+
+    fun togglePartnerAvailability(partner: DeliveryPartnerEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.togglePartnerAvailability(partner)
+        }
+    }
+
+    fun toggleShopFollow(shop: FollowedShopEntity) {
+        viewModelScope.launch(safeExceptionHandler) { repo.toggleShopFollow(shop) }
+    }
+
+    fun sendInquiry(message: String, channel: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.sendInquiry(settings.value.userName, message, channel)
+            emitToast("Inquiry sent to Support")
+        }
+    }
+
+    fun replyToInquiry(inquiry: InquiryMessageEntity, reply: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.replyToInquiry(inquiry, reply)
+            emitToast("Reply saved")
+        }
+    }
+
+    fun setLanguage(code: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setLanguage(code)
+            emitToast("Language updated")
+        }
+    }
+
+    fun setLoggedIn(loggedIn: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) { prefs.setLoggedIn(loggedIn) }
+    }
+
+    fun loginWithDetails(name: String, phoneOrEmail: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val isEmail = phoneOrEmail.contains("@")
+            val cur = settings.value
+            prefs.updateProfile(
+                name = name,
+                phone = if (!isEmail) phoneOrEmail else cur.userPhone,
+                email = if (isEmail) phoneOrEmail else cur.userEmail
+            )
+            prefs.setLoggedIn(true)
+            emitToast("Welcome back, $name")
+        }
+    }
+
+    fun signUpWithDetails(name: String, phone: String, email: String, address: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.registerAccount(
+                name = name.trim(),
+                phone = phone.trim(),
+                email = email.trim(),
+                address = address.trim()
+            )
+            emitToast("Account created! Welcome to Subhom Bazaar, ${name.trim()}")
+        }
+    }
+
+    fun saveDeliveryAddress(address: String) {
+        if (address.isBlank()) return
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.saveDeliveryAddress(address.trim())
+            emitToast("Delivery address saved")
+        }
+    }
+
+    fun updateUserAvatar(uri: Uri) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val copied = DeviceActions.copyUriToInternalStorage(getApplication(), uri, "avatar")
+            prefs.setUserAvatar(copied)
+            emitToast("Profile photo updated")
+        }
+    }
+
+    fun updateBusinessContact(name: String, phone: String, email: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.updateBusinessContact(name.trim(), phone.trim(), email.trim())
+            emitToast("Business details saved")
+        }
+    }
+
+    fun updateBusinessLogo(uri: Uri?, shape: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val savedUri = if (uri != null) {
+                DeviceActions.copyUriToInternalStorage(getApplication(), uri, "logo")
+            } else {
+                settings.value.businessLogoUri
+            }
+            prefs.setBusinessLogo(savedUri, shape)
+            emitToast("Business logo updated across app")
+        }
+    }
+
+    fun resetBusinessLogo() {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setBusinessLogo(null, "CIRCLE")
+            emitToast("Default logo restored")
+        }
+    }
+
+    fun applyAppLauncherPreset(preset: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setLauncherPreset(preset)
+            DeviceActions.applyLauncherPreset(getApplication(), preset)
+            emitToast("App launcher icon theme set to $preset")
+        }
+    }
+
+    fun setPaymentToggles(cod: Boolean, online: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setPaymentToggles(cod, online)
+            emitToast("Payment settings updated")
+        }
+    }
+
+    fun activatePayLater() {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.activatePayLater()
+            emitToast("Subhom Pay Later activated! ₹120 credit added.")
+        }
+    }
+
+    fun updateBankUpi(holder: String, accLast4: String, ifsc: String, upiId: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.updateBankUpi(holder.trim(), accLast4.trim(), ifsc.trim(), upiId.trim())
+            emitToast("Bank & UPI details saved")
+        }
+    }
+
+    fun setNotificationToggle(key: String, enabled: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) { prefs.updateNotificationSetting(key, enabled) }
+    }
+
+    fun setSoundTone(tone: String) {
+        viewModelScope.launch(safeExceptionHandler) { prefs.setSoundTone(tone) }
+    }
+
+    fun testPaymentSound(isUpi: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) {
+            DeviceActions.playVerifiedPaymentChime(isUpi, settings.value.soundTone)
+            emitToast(if (isUpi) "Playing verified UPI payment alert" else "Playing Cash on Delivery alert")
+        }
+    }
+
+    fun checkForAppUpdate(manual: Boolean = true, overrideUrl: String? = null) {
+        val url = (overrideUrl ?: settings.value.updateFeedUrl).trim()
+        if (!updateManager.isNetworkConnected()) {
+            if (manual) {
+                _updateState.value = AppUpdateState.Error("No internet connection. Connect and tap Retry.", null, true)
+                _showUpdateDialog.value = true
+            }
+            return
+        }
+        viewModelScope.launch(safeExceptionHandler) {
+            _updateState.value = AppUpdateState.Checking
+            try {
+                val remote = updateManager.fetchRemoteVersion(url)
+                val decision = AppUpdateVerifier.evaluateUpdate(remote, BuildConfig.VERSION_CODE)
+                if (decision.isUpdateAvailable) {
+                    _updateState.value = AppUpdateState.UpdateAvailable(
+                        remote = remote,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        isMandatory = decision.isMandatory
+                    )
+                    _showUpdateDialog.value = true
+                    repo.recordUpdateAudit(
+                        AppUpdateRecordEntity(
+                            versionCode = remote.versionCode,
+                            versionName = remote.versionName,
+                            releaseChannel = remote.releaseChannel,
+                            sha256 = remote.sha256,
+                            releaseNotes = remote.releaseNotes,
+                            status = "DETECTED"
+                        )
+                    )
+                    DeviceActions.showLocalNotification(
+                        getApplication(),
+                        "New Update Available • v${remote.versionName}",
+                        remote.releaseNotes.ifBlank { "Tap to download and install the latest version." }
+                    )
+                } else {
+                    _updateState.value = AppUpdateState.UpToDate(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        checkedAtMillis = System.currentTimeMillis()
+                    )
+                    if (manual) {
+                        emitToast("You are on the latest version (v${BuildConfig.VERSION_NAME})")
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) {
+                    _updateState.value = AppUpdateState.Error(
+                        message = e.message ?: "Unable to check for updates.",
+                        remote = null,
+                        canRetry = true
+                    )
+                    _showUpdateDialog.value = true
+                } else {
+                    _updateState.value = AppUpdateState.Idle
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _updateState.value
+        val isMandatory = current is AppUpdateState.UpdateAvailable && current.isMandatory
+        if (!isMandatory) {
+            _showUpdateDialog.value = false
+        }
+    }
+
+    fun startAppUpdateDownload(remote: RemoteVersionInfo) {
+        if (downloadJob?.isActive == true) return
+        _showUpdateDialog.value = true
+        downloadJob = viewModelScope.launch(safeExceptionHandler) {
+            _updateState.value = AppUpdateState.Downloading(remote, 0, 0L, -1L)
+            try {
+                val result = updateManager.downloadAndVerifyApk(
+                    remote = remote,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    onProgress = { pct, bytes, total ->
+                        _updateState.value = AppUpdateState.Downloading(remote, pct, bytes, total)
+                    },
+                    onVerifying = {
+                        _updateState.value = AppUpdateState.Verifying(remote)
+                    }
+                )
+                when (val verification = result.verification) {
+                    is ApkVerificationResult.Verified -> {
+                        repo.recordUpdateAudit(
+                            AppUpdateRecordEntity(
+                                versionCode = remote.versionCode,
+                                versionName = remote.versionName,
+                                releaseChannel = remote.releaseChannel,
+                                sha256 = verification.sha256,
+                                releaseNotes = remote.releaseNotes,
+                                status = "VERIFIED"
+                            )
+                        )
+                        if (updateManager.canRequestPackageInstalls()) {
+                            _updateState.value = AppUpdateState.ReadyToInstall(remote, result.apkFile, verification.sha256)
+                            launchApkInstall(result.apkFile, remote)
+                        } else {
+                            _updateState.value = AppUpdateState.NeedsInstallPermission(remote, result.apkFile, verification.sha256)
+                        }
+                    }
+                    is ApkVerificationResult.Rejected -> {
+                        repo.recordUpdateAudit(
+                            AppUpdateRecordEntity(
+                                versionCode = remote.versionCode,
+                                versionName = remote.versionName,
+                                releaseChannel = remote.releaseChannel,
+                                sha256 = remote.sha256,
+                                releaseNotes = verification.reason,
+                                status = "REJECTED"
+                            )
+                        )
+                        _updateState.value = AppUpdateState.Error(verification.reason, remote, canRetry = true)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _updateState.value = AppUpdateState.UpdateAvailable(
+                    remote = remote,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    isMandatory = AppUpdateVerifier.evaluateUpdate(remote, BuildConfig.VERSION_CODE).isMandatory
+                )
+                emitToast("Update download cancelled")
+            } catch (e: Exception) {
+                _updateState.value = AppUpdateState.Error(
+                    message = e.message ?: "Download failed. Please retry.",
+                    remote = remote,
+                    canRetry = true
+                )
+            }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+    }
+
+    fun launchApkInstall(apkFile: File, remote: RemoteVersionInfo) {
+        if (!updateManager.canRequestPackageInstalls()) {
+            val sha = (_updateState.value as? AppUpdateState.ReadyToInstall)?.computedSha256
+                ?: (_updateState.value as? AppUpdateState.NeedsInstallPermission)?.computedSha256
+                ?: remote.sha256
+            _updateState.value = AppUpdateState.NeedsInstallPermission(remote, apkFile, sha)
+            return
+        }
+        val launched = updateManager.launchApkInstaller(apkFile)
+        if (launched) {
+            viewModelScope.launch(safeExceptionHandler) {
+                repo.recordUpdateAudit(
+                    AppUpdateRecordEntity(
+                        versionCode = remote.versionCode,
+                        versionName = remote.versionName,
+                        releaseChannel = remote.releaseChannel,
+                        sha256 = remote.sha256,
+                        releaseNotes = remote.releaseNotes,
+                        status = "INSTALL_LAUNCHED"
+                    )
+                )
+            }
+        } else {
+            _updateState.value = AppUpdateState.Error(
+                "Could not launch Android package installer.",
+                remote,
+                canRetry = true
+            )
+        }
+    }
+
+    fun buildInstallPermissionSettingsIntent() = updateManager.buildInstallPermissionIntent()
+
+    fun setUpdateFeedUrl(url: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setUpdateFeedUrl(url)
+            emitToast("Update feed URL saved")
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) { prefs.setAutoCheckUpdates(enabled) }
+    }
+
+    fun getAppSigningFingerprint(): String {
+        val app = getApplication<Application>()
+        return AppUpdateVerifier.getInstalledSigningCertDigests(app.packageManager, app.packageName)
+            .firstOrNull() ?: "Unavailable"
+    }
+
+    fun exportFinancialLedgerCsv(): String = FinancialLedgerCalculator.exportCsv(ledgerEntries.value)
+
+    fun updateSocialPlatformLinks(
+        facebook: String,
+        instagram: String,
+        whatsapp: String,
+        xTwitter: String,
+        youtube: String,
+        telegram: String
+    ) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.updateSocialPlatformLinks(
+                facebook = facebook,
+                instagram = instagram,
+                whatsapp = whatsapp,
+                xTwitter = xTwitter,
+                youtube = youtube,
+                telegram = telegram
+            )
+            emitToast("Social media & video platform links saved")
+        }
+    }
+
+    fun runSystemHealthCheck() {
+        viewModelScope.launch(safeExceptionHandler) {
+            SubhomDatabase.seedInitialCatalog(db.subhomDao())
+            val count = db.subhomDao().getProductCount()
+            AppHealthMonitor.runSelfCheck(getApplication(), count)
+            emitToast("Health check passed • $count catalog items verified")
+        }
+    }
+
+    fun deleteAccountAndPersonalData() {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.deleteAllPersonalData()
+            DeviceActions.clearPersonalFiles(getApplication())
+            emitToast("Your account has been deactivated and all personal data deleted.")
+        }
+    }
+}

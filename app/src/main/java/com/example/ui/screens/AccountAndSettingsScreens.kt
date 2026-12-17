@@ -1,0 +1,1300 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.example.BuildConfig
+import com.example.data.repository.FinancialLedgerCalculator
+import com.example.l10n.AppStrings
+import com.example.ui.components.BusinessLogoView
+import com.example.ui.theme.*
+import com.example.ui.viewmodel.MainViewModel
+import com.example.update.AppUpdateState
+import com.example.update.AppUpdateVerifier
+import com.example.util.DeviceActions
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenCart: () -> Unit,
+    onOpenMyProducts: (Int) -> Unit,
+    onOpenSupplierOnboarding: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+    onOpenFollowedShops: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val supplier by viewModel.supplierProfile.collectAsStateWithLifecycle()
+    val inquiries by viewModel.inquiries.collectAsStateWithLifecycle()
+    val lang = settings.languageCode
+
+    var showLanguageSheet by remember { mutableStateOf(false) }
+    var showBankDialog by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var showLegalDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showAvatarRationale by remember { mutableStateOf(false) }
+    var pendingCamUri by remember { mutableStateOf<Uri?>(null) }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) viewModel.updateUserAvatar(uri) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok -> if (ok) pendingCamUri?.let { viewModel.updateUserAvatar(it) } }
+
+    val camPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val out = DeviceActions.createCameraOutputUri(context)
+            pendingCamUri = out
+            cameraLauncher.launch(out)
+        } else {
+            viewModel.emitToast("Camera permission denied")
+        }
+    }
+
+    if (showAvatarRationale) {
+        AlertDialog(
+            onDismissRequest = { showAvatarRationale = false },
+            title = { Text("Update Profile Photo") },
+            text = { Text("Choose a photo from your device gallery using Android Photo Picker or take a new photo with the camera.") },
+            confirmButton = {
+                Button(onClick = {
+                    showAvatarRationale = false
+                    avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Gallery") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showAvatarRationale = false
+                    camPermLauncher.launch(Manifest.permission.CAMERA)
+                }) { Text("Camera") }
+            }
+        )
+    }
+
+    if (showLanguageSheet) {
+        ModalBottomSheet(onDismissRequest = { showLanguageSheet = false }) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    "Select Language / ভাষা নির্বাচন করুন",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+                AppStrings.supportedLanguages.forEach { appLang ->
+                    val selected = settings.languageCode == appLang.code
+                    ListTileRow(
+                        title = "${appLang.nativeName} (${appLang.englishName})",
+                        selected = selected,
+                        onClick = {
+                            viewModel.setLanguage(appLang.code)
+                            showLanguageSheet = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showBankDialog) {
+        var holder by remember { mutableStateOf(settings.bankHolderName) }
+        var acc by remember { mutableStateOf(settings.bankAccountLast4) }
+        var ifsc by remember { mutableStateOf(settings.bankIfsc) }
+        var upi by remember { mutableStateOf(settings.savedUpiId) }
+        AlertDialog(
+            onDismissRequest = { showBankDialog = false },
+            title = { Text("Bank & UPI Details") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = holder, onValueChange = { holder = it }, label = { Text("Account Holder") })
+                    OutlinedTextField(value = acc, onValueChange = { acc = it }, label = { Text("Account Last 4 Digits") })
+                    OutlinedTextField(value = ifsc, onValueChange = { ifsc = it }, label = { Text("IFSC Code") })
+                    OutlinedTextField(value = upi, onValueChange = { upi = it }, label = { Text("UPI ID") })
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateBankUpi(holder, acc, ifsc, upi)
+                        showBankDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showBankDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showHelpDialog) {
+        var inquiryText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showHelpDialog = false },
+            title = { Text("Help Center & Customer Inquiries") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${settings.businessName}\nPhone: ${settings.businessPhone}\nEmail: ${settings.businessEmail}", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            DeviceActions.openWhatsAppBusiness(context, settings.businessPhone, "Support inquiry from ${settings.userName}")
+                        }) { Text("WhatsApp") }
+                        OutlinedButton(onClick = { DeviceActions.dialPhone(context, settings.businessPhone) }) { Text("Call") }
+                        OutlinedButton(onClick = { DeviceActions.sendEmail(context, settings.businessEmail, "Support Request") }) { Text("Email") }
+                    }
+                    OutlinedTextField(
+                        value = inquiryText,
+                        onValueChange = { inquiryText = it },
+                        label = { Text("Send message to Support") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    inquiries.take(2).forEach { inq ->
+                        Surface(color = BackgroundSoft, shape = RoundedCornerShape(8.dp)) {
+                            Column(modifier = Modifier.padding(8.dp).fillMaxWidth()) {
+                                Text("Q: ${inq.message}", style = MaterialTheme.typography.bodySmall)
+                                Text("A: ${inq.reply ?: "Support will reply shortly"}", style = MaterialTheme.typography.labelSmall, color = MagentaPrimary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (inquiryText.isNotBlank()) {
+                            viewModel.sendInquiry(inquiryText, "In-App")
+                            inquiryText = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
+                ) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { showHelpDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showLegalDialog) {
+        AlertDialog(
+            onDismissRequest = { showLegalDialog = false },
+            title = { Text("Legal, Privacy & Indian E-Commerce Compliance") },
+            text = {
+                Text(
+                    "Platform: ${settings.businessName} (${settings.businessWebsite})\n\n" +
+                        "• Data & Permissions: Camera, Photo Picker, Location, Microphone, and Notifications are requested strictly with user consent.\n" +
+                        "• Seller Compliance: Supports GSTIN-registered businesses and eligible intra-state non-GST sellers via GST Enrolment ID (EID).\n" +
+                        "• Contact Grievance Officer: ${settings.businessEmail} | ${settings.businessPhone}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showLegalDialog = false }) { Text("OK") } }
+        )
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text(AppStrings.get(lang, "logout")) },
+            text = { Text("Do you want to log out of ${settings.userName}'s session?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setLoggedIn(false)
+                        showLogoutDialog = false
+                        viewModel.emitToast("Logged out")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) { Text("Logout") }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountConfirmationDialog(
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirmDelete = {
+                showDeleteAccountDialog = false
+                viewModel.deleteAccountAndPersonalData()
+            }
+        )
+    }
+
+    Scaffold(
+        containerColor = BackgroundSoft,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                title = { Text(AppStrings.get(lang, "account"), fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Icons.Outlined.Search, contentDescription = "Search")
+                    }
+                    IconButton(onClick = onOpenCart) {
+                        Icon(Icons.Outlined.ShoppingCart, contentDescription = "Cart")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Profile Header
+            item {
+                Surface(color = SurfaceWhite, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        if (!settings.isLoggedIn) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("You are signed out", style = MaterialTheme.typography.titleMedium)
+                                Button(
+                                    onClick = { viewModel.setLoggedIn(true) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
+                                ) { Text("Sign In") }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clickable { showAvatarRationale = true }
+                                ) {
+                                    if (!settings.userAvatarUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = settings.userAvatarUri,
+                                            contentDescription = "Profile Photo",
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Surface(
+                                            color = MagentaLightContainer,
+                                            shape = CircleShape,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Outlined.Person, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(32.dp))
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        color = MagentaPrimary,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .align(Alignment.BottomEnd)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.PhotoCamera, contentDescription = "Change Photo", tint = Color.White, modifier = Modifier.size(13.dp))
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(settings.userName, style = MaterialTheme.typography.titleLarge)
+                                    Text("ID: MRBS-CUST-8424 • ${settings.userPhone}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                }
+                                IconButton(onClick = onOpenAccountSettings) {
+                                    Icon(Icons.Outlined.ChevronRight, contentDescription = "Edit Account")
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // 2 Large Shortcut Cards: Help Center & Refer & Earn
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AccountShortcutCard(
+                                icon = Icons.Outlined.HeadsetMic,
+                                label = AppStrings.get(lang, "help_center"),
+                                modifier = Modifier.weight(1f),
+                                onClick = { showHelpDialog = true }
+                            )
+                            AccountShortcutCard(
+                                icon = Icons.Outlined.CardGiftcard,
+                                label = AppStrings.get(lang, "refer_earn"),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    DeviceActions.shareText(
+                                        context,
+                                        settings.businessName,
+                                        "Shop & Dropship on ${settings.businessName}: https://${settings.businessWebsite}"
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Section: My Payments
+            item { Spacer(modifier = Modifier.height(8.dp)) }
+            item { SectionHeader(AppStrings.get(lang, "my_payments")) }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.AccountBalanceWallet,
+                    title = AppStrings.get(lang, "pay_later"),
+                    badge = if (settings.payLaterActivated) "Active" else "Save ₹120",
+                    onClick = { viewModel.activatePayLater() }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.AccountBalance,
+                    title = AppStrings.get(lang, "bank_upi"),
+                    subtitle = "${settings.savedUpiId} • A/C ••••${settings.bankAccountLast4}",
+                    onClick = { showBankDialog = true }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.ReceiptLong,
+                    title = AppStrings.get(lang, "payments_refunds"),
+                    onClick = { viewModel.emitToast("All verified UPI & refund records are up to date") }
+                )
+            }
+
+            // Section: My Activity
+            item { Spacer(modifier = Modifier.height(8.dp)) }
+            item { SectionHeader(AppStrings.get(lang, "my_activity")) }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Translate,
+                    title = AppStrings.get(lang, "change_language"),
+                    trailingText = AppStrings.supportedLanguages.find { it.code == lang }?.nativeName ?: "English",
+                    onClick = { showLanguageSheet = true },
+                    testTag = "change_language_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.FavoriteBorder,
+                    title = AppStrings.get(lang, "wishlisted_products"),
+                    onClick = { onOpenMyProducts(0) }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Share,
+                    title = AppStrings.get(lang, "shared_products"),
+                    onClick = { onOpenMyProducts(1) }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.StoreMallDirectory,
+                    title = AppStrings.get(lang, "followed_shops"),
+                    badge = AppStrings.get(lang, "new_badge"),
+                    onClick = onOpenFollowedShops
+                )
+            }
+
+            // Section: Others (Notice: Account Settings lives cleanly HERE, no standalone Settings outside Account)
+            item { Spacer(modifier = Modifier.height(8.dp)) }
+            item { SectionHeader(AppStrings.get(lang, "others")) }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Savings,
+                    title = AppStrings.get(lang, "wallet_balance"),
+                    trailingText = "₹${settings.walletBalanceInr.toInt()}",
+                    onClick = { viewModel.emitToast("Wallet Balance: ₹${settings.walletBalanceInr.toInt()}") }
+                )
+            }
+            item {
+                val supStatus = supplier?.verificationStatus ?: "Incomplete"
+                AccountMenuRow(
+                    icon = Icons.Outlined.Storefront,
+                    title = AppStrings.get(lang, "become_supplier"),
+                    badge = if (supStatus == "Verified") AppStrings.get(lang, "verified_badge") else AppStrings.get(lang, "incomplete_badge"),
+                    onClick = onOpenSupplierOnboarding,
+                    testTag = "become_supplier_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.ManageAccounts,
+                    title = AppStrings.get(lang, "account_settings"),
+                    subtitle = "Profile, Branding, Logo/Icon, Payments & Notifications",
+                    onClick = onOpenAccountSettings,
+                    testTag = "account_settings_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Stars,
+                    title = AppStrings.get(lang, "credits"),
+                    trailingText = "₹${settings.creditsBalanceInr.toInt()}",
+                    onClick = { viewModel.emitToast("Available Credits: ₹${settings.creditsBalanceInr.toInt()}") }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Gavel,
+                    title = AppStrings.get(lang, "legal_policies"),
+                    onClick = { showLegalDialog = true }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Logout,
+                    title = AppStrings.get(lang, "logout"),
+                    iconTint = ErrorRed,
+                    onClick = { showLogoutDialog = true }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.DeleteForever,
+                    title = AppStrings.get(lang, "delete_account"),
+                    subtitle = "Permanently erase profile, orders, bank & UPI details",
+                    iconTint = ErrorRed,
+                    testTag = "delete_account_row",
+                    onClick = { showDeleteAccountDialog = true }
+                )
+            }
+
+            item {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                ) {
+                    Text("Made with ❤️ for Bharat", style = MaterialTheme.typography.titleSmall, color = MagentaPrimary)
+                    Text(
+                        "${settings.businessName} • ${settings.businessWebsite}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListTileRow(title: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) MagentaPrimary else TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = MagentaPrimary)
+        }
+    }
+}
+
+@Composable
+private fun AccountShortcutCard(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+        border = BorderStroke(1.dp, CardBorder),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = MagentaPrimary)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Surface(color = SurfaceWhite, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun AccountMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    badge: String? = null,
+    trailingText: String? = null,
+    iconTint: Color = TextPrimary,
+    testTag: String? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = SurfaceWhite,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                        if (badge != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(color = MagentaLightContainer, shape = RoundedCornerShape(4.dp)) {
+                                Text(
+                                    badge,
+                                    color = MagentaPrimary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (subtitle != null) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
+                if (trailingText != null) {
+                    Text(trailingText, style = MaterialTheme.typography.labelLarge, color = MagentaPrimary)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+            }
+            HorizontalDivider(color = CardBorder, thickness = 0.6.dp)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountSettingsScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val inquiries by viewModel.inquiries.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
+    val ledgerEntries by viewModel.ledgerEntries.collectAsStateWithLifecycle()
+    val healthSnapshot by viewModel.healthSnapshot.collectAsStateWithLifecycle()
+
+    var bizName by remember(settings.businessName) { mutableStateOf(settings.businessName) }
+    var bizPhone by remember(settings.businessPhone) { mutableStateOf(settings.businessPhone) }
+    var bizEmail by remember(settings.businessEmail) { mutableStateOf(settings.businessEmail) }
+    var feedUrlDraft by remember(settings.updateFeedUrl) { mutableStateOf(settings.updateFeedUrl) }
+    var facebookDraft by remember(settings.facebookUrl) { mutableStateOf(settings.facebookUrl) }
+    var instagramDraft by remember(settings.instagramUrl) { mutableStateOf(settings.instagramUrl) }
+    var whatsappDraft by remember(settings.whatsappUrl) { mutableStateOf(settings.whatsappUrl) }
+    var xTwitterDraft by remember(settings.xTwitterUrl) { mutableStateOf(settings.xTwitterUrl) }
+    var youtubeDraft by remember(settings.youtubeUrl) { mutableStateOf(settings.youtubeUrl) }
+    var telegramDraft by remember(settings.telegramUrl) { mutableStateOf(settings.telegramUrl) }
+    var selectedShape by remember(settings.logoShape) { mutableStateOf(settings.logoShape) }
+    var pendingLogoUri by remember { mutableStateOf<Uri?>(null) }
+    var showNotifPermDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) pendingLogoUri = uri }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.emitToast(if (granted) "Push notifications enabled" else "Notifications permission denied")
+    }
+
+    if (showNotifPermDialog && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        AlertDialog(
+            onDismissRequest = { showNotifPermDialog = false },
+            title = { Text("Enable Live Sale & Order Notifications") },
+            text = { Text("Allow notifications for verified UPI/COD alerts, order updates, and Festival Live Sales.") },
+            confirmButton = {
+                Button(onClick = {
+                    showNotifPermDialog = false
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text("Allow") }
+            },
+            dismissButton = { TextButton(onClick = { showNotifPermDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountConfirmationDialog(
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirmDelete = {
+                showDeleteAccountDialog = false
+                viewModel.deleteAccountAndPersonalData()
+            }
+        )
+    }
+
+    Scaffold(
+        containerColor = BackgroundSoft,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                title = { Text("Account Settings", fontWeight = FontWeight.Bold) }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // 1. Editable Business Phone & Email
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Business Contact & Profile", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        OutlinedTextField(value = bizName, onValueChange = { bizName = it }, label = { Text("Business Name") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = bizPhone, onValueChange = { bizPhone = it }, label = { Text("Registered Phone Number") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = bizEmail, onValueChange = { bizEmail = it }, label = { Text("Business Email Address") }, modifier = Modifier.fillMaxWidth())
+                        Button(
+                            onClick = { viewModel.updateBusinessContact(bizName, bizPhone, bizEmail) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save Business Contact") }
+                    }
+                }
+            }
+
+            // 2. Business Logo & Custom App Icon Studio
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Business Logo & App Icon Customization", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BusinessLogoView(
+                                logoUri = pendingLogoUri?.toString() ?: settings.businessLogoUri,
+                                shapeType = selectedShape,
+                                size = 56.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }) { Text("Select Logo") }
+                                    TextButton(onClick = {
+                                        pendingLogoUri = null
+                                        viewModel.resetBusinessLogo()
+                                    }) { Text("Reset") }
+                                }
+                                Text("Preview updates immediately across app", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("CIRCLE", "ROUNDED", "BADGE").forEach { sh ->
+                                FilterChip(
+                                    selected = selectedShape == sh,
+                                    onClick = { selectedShape = sh },
+                                    label = { Text(sh) }
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { viewModel.updateBusinessLogo(pendingLogoUri, selectedShape) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save & Apply Business Logo") }
+
+                        HorizontalDivider()
+                        Text("Installed Launcher Icon Theme", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("DEFAULT" to "Magenta", "FESTIVE" to "Festive Red", "ROYAL" to "Royal Plum").forEach { (preset, label) ->
+                                FilterChip(
+                                    selected = settings.launcherPreset == preset,
+                                    onClick = { viewModel.applyAppLauncherPreset(preset) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Payment Settings ON/OFF
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Checkout Payment Controls", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        SwitchRow("Cash on Delivery (COD)", settings.codEnabled) {
+                            viewModel.setPaymentToggles(it, settings.onlinePaymentEnabled)
+                        }
+                        SwitchRow("Online Payment (UPI / Cards / NetBanking)", settings.onlinePaymentEnabled) {
+                            viewModel.setPaymentToggles(settings.codEnabled, it)
+                        }
+                    }
+                }
+            }
+
+            // 4. All 11 Notification & Sound Alert Toggles + Test Buttons
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Notification & Sound Alerts", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                TextButton(onClick = { showNotifPermDialog = true }) { Text("Enable OS Alerts") }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("CHIME", "BELL", "CLASSIC").forEach { tone ->
+                                FilterChip(
+                                    selected = settings.soundTone == tone,
+                                    onClick = { viewModel.setSoundTone(tone) },
+                                    label = { Text(tone) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                            OutlinedButton(onClick = { viewModel.testPaymentSound(isUpi = true) }, modifier = Modifier.weight(1f)) {
+                                Text("Test UPI Sound", maxLines = 1)
+                            }
+                            OutlinedButton(onClick = { viewModel.testPaymentSound(isUpi = false) }, modifier = Modifier.weight(1f)) {
+                                Text("Test COD Sound", maxLines = 1)
+                            }
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        SwitchRow("UPI Payment Sound Alerts", settings.upiSoundEnabled) { viewModel.setNotificationToggle("upi_sound", it) }
+                        SwitchRow("Cash on Delivery Sound Alerts", settings.codSoundEnabled) { viewModel.setNotificationToggle("cod_sound", it) }
+                        SwitchRow("Order Confirmation Notifications", settings.orderConfirmNotif) { viewModel.setNotificationToggle("order_confirm", it) }
+                        SwitchRow("Dispatch & Delivery Notifications", settings.dispatchNotif) { viewModel.setNotificationToggle("dispatch", it) }
+                        SwitchRow("Discount & Special Offer Alerts", settings.discountNotif) { viewModel.setNotificationToggle("discount", it) }
+                        SwitchRow("Live Sale Notifications", settings.liveSaleNotif) { viewModel.setNotificationToggle("live_sale", it) }
+                        SwitchRow("Live Video Notifications", settings.liveVideoNotif) { viewModel.setNotificationToggle("live_video", it) }
+                        SwitchRow("YouTube Notifications", settings.youtubeNotif) { viewModel.setNotificationToggle("youtube", it) }
+                        SwitchRow("Facebook Notifications", settings.facebookNotif) { viewModel.setNotificationToggle("facebook", it) }
+                        SwitchRow("Instagram Notifications", settings.instagramNotif) { viewModel.setNotificationToggle("instagram", it) }
+                        SwitchRow("Telegram & X Notifications", settings.telegramXNotif) { viewModel.setNotificationToggle("telegram_x", it) }
+                    }
+                }
+            }
+
+            // 5. Social Media & Video Platforms (Editable Links + Quick Launch)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("social_media_platforms_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Social Media & Video Platforms", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        Text("Paste your official business social & video links below", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+
+                        SocialLinkField(
+                            label = "1. Facebook",
+                            placeholder = "Paste Facebook page or video link",
+                            value = facebookDraft,
+                            onValueChange = { facebookDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") },
+                            testTag = "social_facebook_input"
+                        )
+                        SocialLinkField(
+                            label = "2. Instagram",
+                            placeholder = "Paste Instagram profile or reels link",
+                            value = instagramDraft,
+                            onValueChange = { instagramDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") },
+                            testTag = "social_instagram_input"
+                        )
+                        SocialLinkField(
+                            label = "3. WhatsApp",
+                            placeholder = "Paste WhatsApp link (wa.me/...) or number",
+                            value = whatsappDraft,
+                            onValueChange = { whatsappDraft = it },
+                            onOpen = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") },
+                            testTag = "social_whatsapp_input"
+                        )
+                        SocialLinkField(
+                            label = "4. X (Twitter)",
+                            placeholder = "Paste X (Twitter) profile link",
+                            value = xTwitterDraft,
+                            onValueChange = { xTwitterDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") },
+                            testTag = "social_x_input"
+                        )
+                        SocialLinkField(
+                            label = "5. YouTube",
+                            placeholder = "Paste YouTube channel or video link",
+                            value = youtubeDraft,
+                            onValueChange = { youtubeDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") },
+                            testTag = "social_youtube_input"
+                        )
+                        SocialLinkField(
+                            label = "6. Telegram",
+                            placeholder = "Paste Telegram channel or group link",
+                            value = telegramDraft,
+                            onValueChange = { telegramDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") },
+                            testTag = "social_telegram_input"
+                        )
+
+                        Button(
+                            onClick = {
+                                viewModel.updateSocialPlatformLinks(
+                                    facebook = facebookDraft,
+                                    instagram = instagramDraft,
+                                    whatsapp = whatsappDraft,
+                                    xTwitter = xTwitterDraft,
+                                    youtube = youtubeDraft,
+                                    telegram = telegramDraft
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("save_social_links_button")
+                        ) {
+                            Text("Save Social & Video Links", color = Color.White)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") }, modifier = Modifier.weight(1f)) { Text("Facebook", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") }, modifier = Modifier.weight(1f)) { Text("Instagram", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") }, modifier = Modifier.weight(1f)) { Text("WhatsApp", maxLines = 1) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") }, modifier = Modifier.weight(1f)) { Text("X", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") }, modifier = Modifier.weight(1f)) { Text("YouTube", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") }, modifier = Modifier.weight(1f)) { Text("Telegram", maxLines = 1) }
+                        }
+                    }
+                }
+            }
+
+            // 6. Customer Inquiries & Call Center Replies
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Customer Inquiries & Call Center", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        if (inquiries.isEmpty()) {
+                            Text("No customer messages yet.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        } else {
+                            inquiries.forEach { inq ->
+                                var replyDraft by remember(inq.id, inq.reply) { mutableStateOf(inq.reply ?: "") }
+                                Surface(color = BackgroundSoft, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("${inq.customerName} (${inq.channel})", style = MaterialTheme.typography.labelLarge, color = MagentaPrimary)
+                                        Text(inq.message, style = MaterialTheme.typography.bodySmall)
+                                        OutlinedTextField(
+                                            value = replyDraft,
+                                            onValueChange = { replyDraft = it },
+                                            label = { Text("Official Reply") },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Button(
+                                            onClick = {
+                                                if (replyDraft.isNotBlank()) {
+                                                    viewModel.replyToInquiry(inq, replyDraft.trim())
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
+                                        ) {
+                                            Text("Save Reply", color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. APK Updates & Release Manager (GitHub Actions + version.json)
+            item {
+                val signingFp = remember { viewModel.getAppSigningFingerprint() }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("apk_update_manager_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("App Updates & GitHub Release Manager", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                        Text(
+                            "Installed: v${BuildConfig.VERSION_NAME} (versionCode ${BuildConfig.VERSION_CODE}) • ${BuildConfig.APPLICATION_ID}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "Signing Cert SHA-256: ${signingFp.take(24)}...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        SwitchRow("Auto-Check Updates on Launch", settings.autoCheckUpdates) {
+                            viewModel.setAutoCheckUpdates(it)
+                        }
+                        OutlinedTextField(
+                            value = feedUrlDraft,
+                            onValueChange = { feedUrlDraft = it },
+                            label = { Text("GitHub Raw version.json URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.setUpdateFeedUrl(feedUrlDraft) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Save URL") }
+                            OutlinedButton(
+                                onClick = {
+                                    feedUrlDraft = AppUpdateVerifier.DEFAULT_VERSION_JSON_URL
+                                    viewModel.setUpdateFeedUrl(AppUpdateVerifier.DEFAULT_VERSION_JSON_URL)
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Reset Default") }
+                        }
+                        Button(
+                            onClick = { viewModel.checkForAppUpdate(manual = true, overrideUrl = feedUrlDraft) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("check_updates_now_button")
+                        ) {
+                            val label = when (updateState) {
+                                is AppUpdateState.Checking -> "Checking..."
+                                is AppUpdateState.UpdateAvailable -> "New Update Available • Open"
+                                else -> "Check for Updates Now"
+                            }
+                            Text(label, color = Color.White)
+                        }
+                        val statusText = when (val st = updateState) {
+                            is AppUpdateState.UpToDate -> "Status: Up to date (v${st.currentVersionName})"
+                            is AppUpdateState.UpdateAvailable -> "Status: Update v${st.remote.versionName} (${st.remote.versionCode}) available!"
+                            is AppUpdateState.Error -> "Status: ${st.message}"
+                            else -> "Status: Ready"
+                        }
+                        Text(statusText, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        if (updateHistory.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("Recent Update Audit Log", style = MaterialTheme.typography.labelLarge)
+                            updateHistory.take(3).forEach { rec ->
+                                Text(
+                                    "• v${rec.versionName} (${rec.versionCode}) — ${rec.status}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8. Double-Entry Financial Ledger & Tax Statement Export
+            item {
+                val isBalanced = FinancialLedgerCalculator.isBalanced(ledgerEntries)
+                val totalDebits = ledgerEntries.filter { it.entryType == "DEBIT" }.sumOf { it.amountInr }
+                val totalCredits = ledgerEntries.filter { it.entryType == "CREDIT" }.sumOf { it.amountInr }
+                val totalGst = ledgerEntries.filter { it.accountType == "TAX_GST" }.sumOf { it.amountInr }
+                val totalTcsTds = ledgerEntries.filter { it.accountType == "TAX_TCS_TDS" }.sumOf { it.amountInr }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("financial_ledger_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Financial Ledger & GST/TCS/TDS", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                            Surface(
+                                color = if (isBalanced) SuccessContainer else Color(0xFFFEE2E2),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    if (isBalanced) "Balanced" else "Check",
+                                    color = if (isBalanced) SuccessGreen else ErrorRed,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "Debits: ₹${"%.2f".format(totalDebits)} • Credits: ₹${"%.2f".format(totalCredits)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "GST Tax Reserve: ₹${"%.2f".format(totalGst)} • TCS/TDS Reserve: ₹${"%.2f".format(totalTcsTds)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val csv = viewModel.exportFinancialLedgerCsv()
+                                DeviceActions.shareText(context, "Subhom Bazaar Ledger CSV", csv)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Export Ledger CSV (${ledgerEntries.size} entries)")
+                        }
+                    }
+                }
+            }
+
+            // 9. System Health & Automatic Error Recovery Monitor
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("system_health_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("System Health & Auto-Recovery", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
+                            Surface(
+                                color = SuccessContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    if (healthSnapshot.isHealthy) "Healthy" else "Recovering",
+                                    color = SuccessGreen,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(healthSnapshot.lastStatusMessage, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Auto-recovered events this session: ${healthSnapshot.recoveredCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.runSystemHealthCheck() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("run_health_check_button")
+                        ) {
+                            Text("Run System Health & Storage Check")
+                        }
+                    }
+                }
+            }
+
+            // 10. Account Deactivation & Permanent Data Deletion
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("delete_account_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Account Deactivation & Data Deletion", style = MaterialTheme.typography.titleMedium, color = ErrorRed)
+                        Text(
+                            "Permanently deactivate your account and erase all personal details, orders, inquiries, bank & UPI info, and local files.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = { showDeleteAccountDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("delete_account_settings_btn")
+                        ) {
+                            Text("Delete Account & Personal Data", color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteAccountConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = ErrorRed) },
+        title = { Text("Delete Account & Erase All Data") },
+        text = {
+            Text(
+                "This will permanently deactivate your account and erase all personal details, " +
+                    "saved addresses, orders, reviews, supplier/delivery profiles, inquiries, " +
+                    "bank & UPI details, wallet ledger, social links, and local image/cache files. " +
+                    "This action cannot be undone.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                modifier = Modifier.testTag("confirm_delete_account_btn")
+            ) {
+                Text("Delete Permanently", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_delete_account_btn")
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SocialLinkField(
+    label: String,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onOpen: () -> Unit,
+    testTag: String
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        trailingIcon = {
+            IconButton(onClick = onOpen) {
+                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open $label", tint = MagentaPrimary)
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChanged: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChanged,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MagentaPrimary)
+        )
+    }
+}

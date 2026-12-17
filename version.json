@@ -1,0 +1,12 @@
+{
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "apkUrl": "https://github.com/biswasmahadeb701-glitch/ROCKY-shopping-app/releases/latest/download/app-debug.apk",
+  "downloadUrl": "https://github.com/biswasmahadeb701-glitch/ROCKY-shopping-app/releases/latest/download/app-debug.apk",
+  "sha256": "",
+  "releaseNotes": "Added social & video platform links, continuous error monitoring & auto-recovery, permanent account & personal data deletion, and stability improvements.",
+  "minSupportedVersionCode": 1,
+  "forceUpdate": false,
+  "releaseDate": "2026-12-13",
+  "releaseChannel": "stable"
+}

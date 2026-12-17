@@ -1,0 +1,494 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.example.data.local.ProductEntity
+import com.example.data.local.SupplierProfileEntity
+import com.example.ui.components.rememberMediaPickerController
+import com.example.ui.theme.*
+import com.example.ui.viewmodel.MainViewModel
+import com.example.util.DeviceActions
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SupplierScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val supplierProfile by viewModel.supplierProfile.collectAsStateWithLifecycle()
+    val products by viewModel.allProducts.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    var tabIdx by remember { mutableIntStateOf(0) }
+
+    // 4-step supplier onboarding state
+    var step by remember(supplierProfile) {
+        mutableIntStateOf((supplierProfile?.completedStep ?: 0).coerceIn(1, 4))
+    }
+    var hasGst by remember(supplierProfile) { mutableStateOf(supplierProfile?.hasGst ?: true) }
+    var gstin by remember(supplierProfile) { mutableStateOf(supplierProfile?.gstin ?: "") }
+    var eid by remember(supplierProfile) { mutableStateOf(supplierProfile?.enrolmentId ?: "") }
+    var pickupAddress by remember(supplierProfile) { mutableStateOf(supplierProfile?.pickupAddress ?: "Kolkata, West Bengal 700001") }
+    var bankAccount by remember(supplierProfile) { mutableStateOf(supplierProfile?.bankAccountNumber ?: "") }
+    var ifsc by remember(supplierProfile) { mutableStateOf(supplierProfile?.ifscCode ?: "") }
+    var upiId by remember(supplierProfile) { mutableStateOf(supplierProfile?.upiId ?: settings.savedUpiId) }
+    var supplierName by remember(supplierProfile) { mutableStateOf(supplierProfile?.supplierName ?: "Subhom Biswas") }
+    var mobile by remember(supplierProfile) { mutableStateOf(supplierProfile?.mobile ?: settings.businessPhone) }
+    var email by remember(supplierProfile) { mutableStateOf(supplierProfile?.email ?: settings.businessEmail) }
+    var businessName by remember(supplierProfile) { mutableStateOf(supplierProfile?.businessName ?: settings.businessName) }
+    var panNumber by remember(supplierProfile) { mutableStateOf(supplierProfile?.panNumber ?: "") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    // Product upload state
+    var prodTitle by remember { mutableStateOf("") }
+    var prodDesc by remember { mutableStateOf("") }
+    var prodCategory by remember { mutableStateOf("Sarees & Ethnic") }
+    var prodOrigPrice by remember { mutableStateOf("1499") }
+    var prodDiscount by remember { mutableStateOf("40") }
+    var prodStock by remember { mutableStateOf("15") }
+    var prodIntl by remember { mutableStateOf(true) }
+    var prodLiveSale by remember { mutableStateOf(true) }
+    var prodPhotoUri by remember { mutableStateOf<String?>(null) }
+
+    val categories = listOf("Sarees & Ethnic", "Jewelry & Accessories", "Dropship Specials", "International Export")
+
+    val launchProdPhotoPicker = rememberMediaPickerController("product") { uri ->
+        prodPhotoUri = uri
+    }
+
+    Scaffold(
+        containerColor = BackgroundSoft,
+        topBar = {
+            TopAppBar(
+                title = { Text("Supplier & Seller Studio", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("supplier_back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite)
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            TabRow(selectedTabIndex = tabIdx, containerColor = SurfaceWhite, contentColor = MagentaPrimary) {
+                Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("Upload & Manage") })
+                Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("4-Step GST Onboarding") })
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                feedback?.let { msg ->
+                    Card(colors = CardDefaults.cardColors(containerColor = SuccessContainer)) {
+                        Text(msg, color = SuccessGreen, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
+                    }
+                }
+
+                if (tabIdx == 0) {
+                    // Product Upload Studio with Camera + Photo Picker
+                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Add New Product & Live Sale", fontWeight = FontWeight.Bold, color = MagentaPrimary)
+
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (!prodPhotoUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = Uri.parse(prodPhotoUri),
+                                        contentDescription = "Selected product photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = launchProdPhotoPicker,
+                                    border = BorderStroke(1.dp, MagentaPrimary),
+                                    modifier = Modifier.testTag("upload_product_photo_btn")
+                                ) {
+                                    Icon(Icons.Filled.AddAPhoto, contentDescription = null, tint = MagentaPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Camera / Gallery Photo", color = MagentaPrimary)
+                                }
+                            }
+
+                            OutlinedTextField(value = prodTitle, onValueChange = { prodTitle = it }, label = { Text("Product Title") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = prodDesc, onValueChange = { prodDesc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                categories.forEach { cat ->
+                                    FilterChip(
+                                        selected = prodCategory == cat,
+                                        onClick = { prodCategory = cat },
+                                        label = { Text(cat, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = prodOrigPrice,
+                                    onValueChange = { prodOrigPrice = it.filter { c -> c.isDigit() } },
+                                    label = { Text("MRP (₹)") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = prodDiscount,
+                                    onValueChange = { prodDiscount = it.filter { c -> c.isDigit() } },
+                                    label = { Text("Discount %") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = prodStock,
+                                    onValueChange = { prodStock = it.filter { c -> c.isDigit() } },
+                                    label = { Text("Stock") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = prodIntl, onCheckedChange = { prodIntl = it })
+                                Text("International Shipping", fontSize = 12.sp)
+                                Spacer(Modifier.width(12.dp))
+                                Checkbox(checked = prodLiveSale, onCheckedChange = { prodLiveSale = it })
+                                Text("Publish Live Sale!", fontSize = 12.sp)
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (prodTitle.isBlank()) return@Button
+                                    val mrp = prodOrigPrice.toDoubleOrNull() ?: 999.0
+                                    val disc = (prodDiscount.toIntOrNull() ?: 0).coerceIn(0, 90)
+                                    val sell = (mrp * (100 - disc) / 100.0).coerceAtLeast(1.0)
+                                    val stock = prodStock.toIntOrNull() ?: 10
+                                    viewModel.addOrUpdateProduct(
+                                        ProductEntity(
+                                            title = prodTitle.trim(),
+                                            description = prodDesc.ifBlank { "Quality product by $businessName." },
+                                            category = prodCategory,
+                                            supplierName = businessName,
+                                            supplierGstVerified = hasGst && gstin.isNotBlank(),
+                                            basePriceInr = mrp,
+                                            discountPercent = disc,
+                                            sellingPriceInr = sell,
+                                            stockQty = stock,
+                                            outOfStockSinceMillis = if (stock == 0) System.currentTimeMillis() else null,
+                                            isInternationalShipping = prodIntl,
+                                            customImageUri = prodPhotoUri,
+                                            isLiveSalePinned = prodLiveSale
+                                        )
+                                    )
+                                    if (prodLiveSale && settings.upiSoundEnabled) {
+                                        scope.launch {
+                                            DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = settings.soundTone)
+                                        }
+                                    }
+                                    prodTitle = ""
+                                    prodDesc = ""
+                                    prodPhotoUri = null
+                                    feedback = "Product published to live catalog!"
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("publish_product_btn")
+                            ) {
+                                Text("Publish Product", color = Color.White)
+                            }
+                        }
+                    }
+
+                    // Existing Inventory List (Edit Stock / Delete)
+                    Text("Manage Catalog Inventory (${products.size})", fontWeight = FontWeight.Bold)
+                    products.forEach { p ->
+                        Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        "₹${p.sellingPriceInr.roundToInt()} (${p.discountPercent}% off) • Stock: ${p.stockQty}",
+                                        fontSize = 12.sp,
+                                        color = if (p.stockQty > 0) SuccessGreen else ErrorRed
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val nextStock = if (p.stockQty > 0) 0 else 10
+                                        viewModel.addOrUpdateProduct(
+                                            p.copy(
+                                                stockQty = nextStock,
+                                                outOfStockSinceMillis = if (nextStock == 0) System.currentTimeMillis() else null
+                                            )
+                                        )
+                                    }
+                                ) {
+                                    Text(if (p.stockQty > 0) "Mark 0" else "Restock", fontSize = 11.sp)
+                                }
+                                IconButton(onClick = { viewModel.deleteProduct(p.id) }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete Product", tint = ErrorRed)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // 4-Step Supplier Onboarding: Business Details, Pickup Address, Bank Details, Supplier Details
+                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("1. Business", "2. Pickup", "3. Bank", "4. Supplier").forEachIndexed { idx, label ->
+                                    FilterChip(
+                                        selected = step == idx + 1,
+                                        onClick = { step = idx + 1 },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MagentaLightContainer)
+                                    )
+                                }
+                            }
+
+                            when (step) {
+                                1 -> {
+                                    Text("Do you have a GST number?", fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(selected = hasGst, onClick = { hasGst = true }, label = { Text("Yes") })
+                                        FilterChip(selected = !hasGst, onClick = { hasGst = false }, label = { Text("No") })
+                                    }
+                                    if (hasGst) {
+                                        Text("Enter your GSTIN and sell anywhere easily", fontSize = 12.sp, color = TextSecondary)
+                                        OutlinedTextField(value = gstin, onValueChange = { gstin = it.uppercase() }, label = { Text("Enter GSTIN") }, modifier = Modifier.fillMaxWidth())
+                                    } else {
+                                        Text("Worry not, you can sell without GST using an Enrolment ID (EID) in minutes.", fontSize = 12.sp, color = SuccessGreen)
+                                        OutlinedTextField(value = eid, onValueChange = { eid = it.uppercase() }, label = { Text("Add Existing Enrolment ID (EID)") }, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                                2 -> {
+                                    Text("Pickup Address", fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value = pickupAddress, onValueChange = { pickupAddress = it }, label = { Text("Warehouse / Pickup Address & Pincode") }, modifier = Modifier.fillMaxWidth())
+                                }
+                                3 -> {
+                                    Text("Bank & Settlement Details", fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value = bankAccount, onValueChange = { bankAccount = it }, label = { Text("Bank Account Number") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = ifsc, onValueChange = { ifsc = it.uppercase() }, label = { Text("IFSC Code") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = upiId, onValueChange = { upiId = it }, label = { Text("UPI ID") }, modifier = Modifier.fillMaxWidth())
+                                }
+                                else -> {
+                                    Text("Supplier Details", fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value = supplierName, onValueChange = { supplierName = it }, label = { Text("Supplier Name") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Supplier Mobile Number") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Supplier Email Address") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = businessName, onValueChange = { businessName = it }, label = { Text("Supplier Business Name") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = panNumber, onValueChange = { panNumber = it.uppercase() }, label = { Text("Supplier PAN Number (Optional)") }, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (step > 1) {
+                                    OutlinedButton(onClick = { step-- }, modifier = Modifier.weight(1f)) { Text("Back") }
+                                }
+                                Button(
+                                    onClick = {
+                                        if (step < 4) {
+                                            step++
+                                        } else {
+                                            viewModel.saveSupplierProfile(
+                                                SupplierProfileEntity(
+                                                    hasGst = hasGst,
+                                                    gstin = gstin.trim(),
+                                                    enrolmentId = eid.trim(),
+                                                    panNumber = panNumber.trim(),
+                                                    businessName = businessName.trim(),
+                                                    supplierName = supplierName.trim(),
+                                                    mobile = mobile.trim(),
+                                                    email = email.trim(),
+                                                    pickupAddress = pickupAddress.trim(),
+                                                    bankAccountNumber = bankAccount.trim(),
+                                                    ifscCode = ifsc.trim(),
+                                                    upiId = upiId.trim(),
+                                                    verificationStatus = "Verified",
+                                                    completedStep = 4
+                                                )
+                                            )
+                                            feedback = "Supplier verification saved! You are ready to sell & dropship."
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (step < 4) "Save & Continue" else "Verify & Complete", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DeliveryPartnerScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit
+) {
+    val partners by viewModel.deliveryPartners.collectAsStateWithLifecycle()
+    val orders by viewModel.orders.collectAsStateWithLifecycle()
+
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var vehicle by remember { mutableStateOf("Two-Wheeler") }
+    var license by remember { mutableStateOf("") }
+    var pincodes by remember { mutableStateOf("700001, 700091") }
+
+    Scaffold(
+        containerColor = BackgroundSoft,
+        topBar = {
+            TopAppBar(
+                title = { Text("Delivery Partner & Dispatch", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("delivery_back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite)
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.LocalShipping, contentDescription = null, tint = MagentaPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Register as Delivery Partner", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Number") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vehicle, onValueChange = { vehicle = it }, label = { Text("Vehicle Type (Bike / Van / Cycle)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = license, onValueChange = { license = it }, label = { Text("Driving License / ID Number") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = pincodes, onValueChange = { pincodes = it }, label = { Text("Service Pincodes / Areas") }, modifier = Modifier.fillMaxWidth())
+                    Button(
+                        onClick = {
+                            if (name.isNotBlank() && phone.isNotBlank()) {
+                                viewModel.registerDeliveryPartner(name.trim(), phone.trim(), vehicle.trim(), license.trim(), pincodes.trim())
+                                name = ""
+                                phone = ""
+                                license = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Create Delivery Partner Account", color = Color.White) }
+                }
+            }
+
+            Text("Registered Partners (${partners.size})", fontWeight = FontWeight.Bold)
+            partners.forEach { partner ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(partner.fullName, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Filled.Verified, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(15.dp))
+                            }
+                            Text("${partner.vehicleType} • ${partner.phone}", fontSize = 12.sp, color = TextSecondary)
+                            Text("Areas: ${partner.servicePincodes} • COD Held: ₹${partner.codCollectedInr.roundToInt()}", fontSize = 11.sp, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = partner.isAvailable,
+                            onCheckedChange = { viewModel.togglePartnerAvailability(partner) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MagentaPrimary)
+                        )
+                    }
+                }
+            }
+
+            if (orders.isNotEmpty() && partners.isNotEmpty()) {
+                HorizontalDivider(color = CardBorder)
+                Text("Assign Orders to Delivery Partner", fontWeight = FontWeight.Bold)
+                orders.forEach { ord ->
+                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${ord.orderNumber} (${ord.orderStatus})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Assigned: ${ord.deliveryPartnerName}", fontSize = 12.sp, color = TextSecondary)
+                            }
+                            val firstAvail = partners.firstOrNull { it.isAvailable } ?: partners.first()
+                            OutlinedButton(onClick = { viewModel.assignDeliveryPartner(ord, firstAvail.fullName) }) {
+                                Text("Assign ${firstAvail.fullName.substringBefore(" ")}", fontSize = 11.sp, color = MagentaPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
