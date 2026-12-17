@@ -142,7 +142,7 @@ fun HomeScreen(
     }
 
     val categories = listOf(
-        "All", "Sarees & Ethnic", "Jewelry & Accessories", "Dropship Specials", "International Export"
+        "All", "Sarees & Ethnic", "Jewelry & Accessories", "Festive Specials", "International Export"
     )
 
     Column(
@@ -353,7 +353,7 @@ fun HomeScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Festival Mega Sale • Direct Factory & Dropship Prices",
+                                    text = "Festival Mega Sale • Direct Factory Prices",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = FestiveGoldSoft
                                 )
@@ -395,7 +395,7 @@ fun HomeScreen(
                                 context,
                                 settings.whatsappUrl,
                                 settings.businessPhone,
-                                "Hello ${settings.businessName}, I want to inquire about orders & dropshipping."
+                                "Hello ${settings.businessName}, I want to inquire about orders & bulk pricing."
                             )
                         }
                     )
@@ -507,7 +507,7 @@ fun HomeScreen(
                         },
                         onToggleWishlist = { viewModel.toggleWishlist(product) },
                         onQuickShare = {
-                            viewModel.shareProductForDropship(product, product.defaultMarginInr)
+                            viewModel.shareProduct(product)
                         }
                     )
                 }
@@ -550,7 +550,7 @@ fun CategoriesScreen(
     val categorySpecs = listOf(
         Triple("Sarees & Ethnic", "Handloom Jamdani, Tangail & Festive Wear", Icons.Outlined.Checkroom),
         Triple("Jewelry & Accessories", "Filigree Gold, Jhumkas & Bridal Sets", Icons.Outlined.Diamond),
-        Triple("Dropship Specials", "High-Margin Reseller Catalog (+₹500–₹2,000)", Icons.Outlined.TrendingUp),
+        Triple("Festive Specials", "Curated Festive Combos & Gift Sets", Icons.Outlined.TrendingUp),
         Triple("International Export", "Global Shipping Ready Goods", Icons.Outlined.Public)
     )
 

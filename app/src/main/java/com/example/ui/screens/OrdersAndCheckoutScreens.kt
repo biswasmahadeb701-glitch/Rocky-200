@@ -92,7 +92,7 @@ fun CartCheckoutScreen(
         )
     }
 
-    val subtotal = cart.sumOf { (it.unitPriceInr + it.resellerMarginInr) * it.quantity }
+    val subtotal = cart.sumOf { it.unitPriceInr * it.quantity }
     val shippingFee = if (shippingScope.startsWith("International")) 450.0 else 0.0
     val total = subtotal + shippingFee
 
@@ -187,7 +187,7 @@ fun CartCheckoutScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.productTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Text("Variant: ${item.selectedVariant}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                val effectivePrice = (item.unitPriceInr + item.resellerMarginInr).toInt()
+                                val effectivePrice = item.unitPriceInr.toInt()
                                 Text("₹$effectivePrice", fontWeight = FontWeight.Bold, color = MagentaPrimary)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {

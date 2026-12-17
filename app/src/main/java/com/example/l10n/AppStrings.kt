@@ -62,14 +62,16 @@ object AppStrings {
             "buy_now" to "Buy Now",
             "out_of_stock" to "Out of Stock",
             "in_stock" to "In Stock",
-            "dropship_share" to "Dropship & Earn",
+            "dropship_share" to "Share Product",
             "supplier_studio" to "Seller Studio",
             "delivery_partner" to "Delivery Partner",
             "whatsapp_order" to "WhatsApp Order",
             "new_update_available" to "New Update Available",
             "update_now" to "Update Now",
             "check_updates" to "Check for Updates",
-            "delete_account" to "Delete Account & Data"
+            "delete_account" to "Delete Account & Data",
+            "withdraw" to "Withdraw",
+            "social_media_platforms" to "Social Media & Video Platforms"
         ),
         "bn" to mapOf(
             "nav_home" to "হোম",
@@ -112,14 +114,16 @@ object AppStrings {
             "buy_now" to "এখনই কিনুন",
             "out_of_stock" to "স্টক শেষ",
             "in_stock" to "স্টকে আছে",
-            "dropship_share" to "ড্রপশিপ ও আয়",
+            "dropship_share" to "প্রোডাক্ট শেয়ার করুন",
             "supplier_studio" to "সেলার স্টুডিও",
             "delivery_partner" to "ডেলিভারি পার্টনার",
             "whatsapp_order" to "WhatsApp অর্ডার",
             "new_update_available" to "নতুন আপডেট উপলব্ধ",
             "update_now" to "এখনই আপডেট করুন",
             "check_updates" to "আপডেট পরীক্ষা করুন",
-            "delete_account" to "অ্যাকাউন্ট ও ডেটা মুছুন"
+            "delete_account" to "অ্যাকাউন্ট ও ডেটা মুছুন",
+            "withdraw" to "Withdraw",
+            "social_media_platforms" to "সোশ্যাল মিডিয়া ও ভিডিও প্ল্যাটফর্ম"
         ),
         "hi" to mapOf(
             "nav_home" to "होम",
@@ -158,7 +162,9 @@ object AppStrings {
             "new_update_available" to "नया अपडेट उपलब्ध है",
             "update_now" to "अभी अपडेट करें",
             "check_updates" to "अपडेट जांचें",
-            "delete_account" to "अकाउंट और डेटा हटाएं"
+            "delete_account" to "अकाउंट और डेटा हटाएं",
+            "withdraw" to "Withdraw",
+            "social_media_platforms" to "सोशल मीडिया और वीडियो प्लेटफॉर्म"
         ),
         "te" to mapOf(
             "nav_home" to "హోమ్", "nav_categories" to "కేటగిరీలు", "nav_mall" to "మాల్",

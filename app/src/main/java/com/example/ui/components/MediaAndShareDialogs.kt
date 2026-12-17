@@ -104,25 +104,26 @@ fun rememberMediaPickerController(
 }
 
 /**
- * Interactive Dropship Reseller Margin Calculator & Social Sharing Dialog.
+ * Product Social Sharing Dialog (shares catalog items at exact retail price without margin markup).
  */
 @Composable
-fun DropshipShareDialog(
+fun ProductShareDialog(
     product: ProductEntity,
     supportPhone: String,
     businessWebsite: String,
+    facebookUrl: String = "",
+    instagramUrl: String = "",
+    whatsappUrl: String = "",
+    xTwitterUrl: String = "",
+    telegramUrl: String = "",
     onDismiss: () -> Unit,
-    onShareRecorded: (Double) -> Unit
+    onShareRecorded: () -> Unit
 ) {
     val context = LocalContext.current
-    var marginText by remember(product.id) {
-        mutableStateOf(product.defaultMarginInr.toInt().toString())
-    }
-    val margin = marginText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-    val finalCustomerPrice = (product.sellingPriceInr + margin).toInt()
+    val finalPrice = product.sellingPriceInr.toInt()
     val shareMessage = buildString {
         appendLine("*${product.title}*")
-        appendLine("Price: ₹$finalCustomerPrice (${product.discountPercent}% OFF)")
+        appendLine("Price: ₹$finalPrice (${product.discountPercent}% OFF)")
         if (product.isInternationalShipping) {
             appendLine("Delivery: All India & International Export Available")
         } else {
@@ -134,7 +135,7 @@ fun DropshipShareDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Dropship & Earn Profit Margin") },
+        title = { Text("Share Product") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(product.title, style = MaterialTheme.typography.titleSmall)
@@ -145,35 +146,15 @@ fun DropshipShareDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            "Supplier Base Price: ₹${product.sellingPriceInr.toInt()}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        Text(
-                            "Customer Price: ₹$finalCustomerPrice (Your Profit: ₹${margin.toInt()})",
+                            "Price: ₹$finalPrice (${product.discountPercent}% OFF)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MagentaPrimary
                         )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = marginText,
-                    onValueChange = { marginText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Your Reseller Margin (₹)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dropship_margin_input")
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(200, 500, 1000, 2000).forEach { preset ->
-                        FilterChip(
-                            selected = margin.toInt() == preset,
-                            onClick = { marginText = preset.toString() },
-                            label = { Text("+₹$preset", style = MaterialTheme.typography.labelSmall) }
+                        Text(
+                            if (product.isInternationalShipping) "All India & International Shipping" else "Free Pan-India Shipping",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
                         )
                     }
                 }
@@ -182,14 +163,14 @@ fun DropshipShareDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
-                            onShareRecorded(margin)
-                            DeviceActions.openWhatsAppBusiness(context, supportPhone, shareMessage)
+                            onShareRecorded()
+                            DeviceActions.openWhatsAppLink(context, whatsappUrl, supportPhone, shareMessage)
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("dropship_whatsapp_btn")
+                            .testTag("product_share_whatsapp_btn")
                     ) {
                         Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -197,14 +178,14 @@ fun DropshipShareDialog(
                     }
                     OutlinedButton(
                         onClick = {
-                            onShareRecorded(margin)
+                            onShareRecorded()
                             DeviceActions.shareText(context, product.title, shareMessage)
                             onDismiss()
                         },
                         border = BorderStroke(1.dp, MagentaPrimary),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("dropship_more_share_btn")
+                            .testTag("product_share_more_btn")
                     ) {
                         Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = MagentaPrimary)
                         Spacer(Modifier.width(4.dp))
@@ -217,15 +198,15 @@ fun DropshipShareDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     listOf(
-                        "Facebook" to "https://www.facebook.com/",
-                        "Instagram" to "https://www.instagram.com/",
-                        "Telegram" to "https://t.me/",
-                        "X" to "https://x.com/"
-                    ).forEach { (label, url) ->
+                        Triple("Facebook", facebookUrl, "https://www.facebook.com/"),
+                        Triple("Instagram", instagramUrl, "https://www.instagram.com/"),
+                        Triple("Telegram", telegramUrl, "https://t.me/"),
+                        Triple("X", xTwitterUrl, "https://x.com/")
+                    ).forEach { (label, savedUrl, fallbackUrl) ->
                         OutlinedButton(
                             onClick = {
-                                onShareRecorded(margin)
-                                DeviceActions.openUrl(context, url)
+                                onShareRecorded()
+                                DeviceActions.openSocialLink(context, savedUrl, fallbackUrl)
                                 onDismiss()
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),

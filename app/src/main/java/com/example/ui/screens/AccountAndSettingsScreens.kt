@@ -12,10 +12,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -52,6 +54,7 @@ fun AccountScreen(
     onOpenMyProducts: (Int) -> Unit,
     onOpenSupplierOnboarding: () -> Unit,
     onOpenAccountSettings: () -> Unit,
+    onOpenSocialLinks: () -> Unit = {},
     onOpenFollowedShops: () -> Unit
 ) {
     val context = LocalContext.current
@@ -66,6 +69,7 @@ fun AccountScreen(
     var showLegalDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showWithdrawDialog by remember { mutableStateOf(false) }
     var showAvatarRationale by remember { mutableStateOf(false) }
     var pendingCamUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -253,6 +257,114 @@ fun AccountScreen(
         )
     }
 
+    if (showWithdrawDialog) {
+        val availableBalance = settings.walletBalanceInr
+        val hasDestination = settings.savedUpiId.isNotBlank() || settings.bankAccountLast4.isNotBlank()
+        val destinationLabel = when {
+            settings.savedUpiId.isNotBlank() -> settings.savedUpiId
+            settings.bankAccountLast4.isNotBlank() -> "A/C ••••${settings.bankAccountLast4}"
+            else -> "Not configured"
+        }
+        var amountInput by remember {
+            mutableStateOf(if (availableBalance > 0.0) availableBalance.toInt().toString() else "")
+        }
+        val requestedAmount = amountInput.toDoubleOrNull() ?: 0.0
+        val canWithdraw = hasDestination && requestedAmount > 0.0 && requestedAmount <= availableBalance + 0.001
+
+        AlertDialog(
+            onDismissRequest = { showWithdrawDialog = false },
+            icon = { Icon(Icons.Outlined.LocalAtm, contentDescription = null, tint = MagentaPrimary) },
+            title = { Text("Withdraw Money", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = MagentaLightContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Available Balance: ₹${availableBalance.toInt()}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MagentaPrimary
+                            )
+                            Text(
+                                "Transfer To: $destinationLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = amountInput,
+                        onValueChange = { amountInput = it.filter { c -> c.isDigit() } },
+                        label = { Text("Withdrawal Amount (₹)") },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (availableBalance > 0.0) {
+                                TextButton(onClick = { amountInput = availableBalance.toInt().toString() }) {
+                                    Text("Max", color = MagentaPrimary)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("withdraw_amount_input")
+                    )
+
+                    if (!hasDestination) {
+                        Text(
+                            "Please save your Bank or UPI details first to withdraw funds.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ErrorRed
+                        )
+                    } else if (availableBalance <= 0.0) {
+                        Text(
+                            "Your wallet balance is ₹0. Credited refunds and seller payouts can be withdrawn here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    } else if (requestedAmount > availableBalance) {
+                        Text(
+                            "Amount exceeds your available balance of ₹${availableBalance.toInt()}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ErrorRed
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (!hasDestination) {
+                    Button(
+                        onClick = {
+                            showWithdrawDialog = false
+                            showBankDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
+                    ) { Text("Add Bank / UPI") }
+                } else {
+                    Button(
+                        onClick = {
+                            viewModel.withdrawFromWallet(requestedAmount)
+                            showWithdrawDialog = false
+                        },
+                        enabled = canWithdraw,
+                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                        modifier = Modifier.testTag("confirm_withdraw_btn")
+                    ) { Text("Withdraw") }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showWithdrawDialog = false },
+                    modifier = Modifier.testTag("cancel_withdraw_btn")
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = BackgroundSoft,
         topBar = {
@@ -365,7 +477,7 @@ fun AccountScreen(
                                     DeviceActions.shareText(
                                         context,
                                         settings.businessName,
-                                        "Shop & Dropship on ${settings.businessName}: https://${settings.businessWebsite}"
+                                        "Shop on ${settings.businessName}: https://${settings.businessWebsite}"
                                     )
                                 }
                             )
@@ -444,7 +556,16 @@ fun AccountScreen(
                     icon = Icons.Outlined.Savings,
                     title = AppStrings.get(lang, "wallet_balance"),
                     trailingText = "₹${settings.walletBalanceInr.toInt()}",
-                    onClick = { viewModel.emitToast("Wallet Balance: ₹${settings.walletBalanceInr.toInt()}") }
+                    onClick = { viewModel.emitToast("Wallet Balance: ₹${settings.walletBalanceInr.toInt()}") },
+                    testTag = "wallet_balance_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.LocalAtm,
+                    title = AppStrings.get(lang, "withdraw"),
+                    onClick = { showWithdrawDialog = true },
+                    testTag = "withdraw_row"
                 )
             }
             item {
@@ -464,6 +585,15 @@ fun AccountScreen(
                     subtitle = "Profile, Branding, Logo/Icon, Payments & Notifications",
                     onClick = onOpenAccountSettings,
                     testTag = "account_settings_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Share,
+                    title = AppStrings.get(lang, "social_media_platforms"),
+                    subtitle = "Facebook, Instagram, WhatsApp, X, YouTube & Telegram",
+                    onClick = onOpenSocialLinks,
+                    testTag = "social_media_platforms_row"
                 )
             }
             item {
@@ -642,6 +772,7 @@ private fun AccountMenuRow(
 @Composable
 fun AccountSettingsScreen(
     viewModel: MainViewModel,
+    focusSocialSection: Boolean = false,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -702,6 +833,13 @@ fun AccountSettingsScreen(
         )
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(focusSocialSection) {
+        if (focusSocialSection) {
+            listState.animateScrollToItem(1)
+        }
+    }
+
     Scaffold(
         containerColor = BackgroundSoft,
         topBar = {
@@ -717,6 +855,7 @@ fun AccountSettingsScreen(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
@@ -740,6 +879,109 @@ fun AccountSettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Save Business Contact") }
+                    }
+                }
+            }
+
+            // 2. Social Media & Video Platforms (Editable Links + Quick Launch)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("social_media_platforms_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "SOCIAL MEDIA & VIDEO PLATFORMS",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MagentaPrimary
+                        )
+                        Text(
+                            "Account Settings • Please add your social media and video platform links in the designated spaces below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+
+                        SocialLinkField(
+                            label = "1. Facebook",
+                            placeholder = "Paste Your Link Here",
+                            value = facebookDraft,
+                            onValueChange = { facebookDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") },
+                            testTag = "social_facebook_input"
+                        )
+                        SocialLinkField(
+                            label = "2. Instagram",
+                            placeholder = "Paste Your Link Here",
+                            value = instagramDraft,
+                            onValueChange = { instagramDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") },
+                            testTag = "social_instagram_input"
+                        )
+                        SocialLinkField(
+                            label = "3. WhatsApp",
+                            placeholder = "Paste Your Link Here",
+                            value = whatsappDraft,
+                            onValueChange = { whatsappDraft = it },
+                            onOpen = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") },
+                            testTag = "social_whatsapp_input"
+                        )
+                        SocialLinkField(
+                            label = "4. X (Twitter)",
+                            placeholder = "Paste Your Link Here",
+                            value = xTwitterDraft,
+                            onValueChange = { xTwitterDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") },
+                            testTag = "social_x_input"
+                        )
+                        SocialLinkField(
+                            label = "5. YouTube",
+                            placeholder = "Paste Your Link Here",
+                            value = youtubeDraft,
+                            onValueChange = { youtubeDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") },
+                            testTag = "social_youtube_input"
+                        )
+                        SocialLinkField(
+                            label = "6. Telegram",
+                            placeholder = "Paste Your Link Here",
+                            value = telegramDraft,
+                            onValueChange = { telegramDraft = it },
+                            onOpen = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") },
+                            testTag = "social_telegram_input"
+                        )
+
+                        Button(
+                            onClick = {
+                                viewModel.updateSocialPlatformLinks(
+                                    facebook = facebookDraft,
+                                    instagram = instagramDraft,
+                                    whatsapp = whatsappDraft,
+                                    xTwitter = xTwitterDraft,
+                                    youtube = youtubeDraft,
+                                    telegram = telegramDraft
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("save_social_links_button")
+                        ) {
+                            Text("Save Social & Video Links", color = Color.White)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") }, modifier = Modifier.weight(1f)) { Text("Facebook", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") }, modifier = Modifier.weight(1f)) { Text("Instagram", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") }, modifier = Modifier.weight(1f)) { Text("WhatsApp", maxLines = 1) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") }, modifier = Modifier.weight(1f)) { Text("X", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") }, modifier = Modifier.weight(1f)) { Text("YouTube", maxLines = 1) }
+                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") }, modifier = Modifier.weight(1f)) { Text("Telegram", maxLines = 1) }
+                        }
                     }
                 }
             }
@@ -872,99 +1114,6 @@ fun AccountSettingsScreen(
                 }
             }
 
-            // 5. Social Media & Video Platforms (Editable Links + Quick Launch)
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                    border = BorderStroke(1.dp, CardBorder),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("social_media_platforms_card")
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Social Media & Video Platforms", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
-                        Text("Paste your official business social & video links below", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-
-                        SocialLinkField(
-                            label = "1. Facebook",
-                            placeholder = "Paste Facebook page or video link",
-                            value = facebookDraft,
-                            onValueChange = { facebookDraft = it },
-                            onOpen = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") },
-                            testTag = "social_facebook_input"
-                        )
-                        SocialLinkField(
-                            label = "2. Instagram",
-                            placeholder = "Paste Instagram profile or reels link",
-                            value = instagramDraft,
-                            onValueChange = { instagramDraft = it },
-                            onOpen = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") },
-                            testTag = "social_instagram_input"
-                        )
-                        SocialLinkField(
-                            label = "3. WhatsApp",
-                            placeholder = "Paste WhatsApp link (wa.me/...) or number",
-                            value = whatsappDraft,
-                            onValueChange = { whatsappDraft = it },
-                            onOpen = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") },
-                            testTag = "social_whatsapp_input"
-                        )
-                        SocialLinkField(
-                            label = "4. X (Twitter)",
-                            placeholder = "Paste X (Twitter) profile link",
-                            value = xTwitterDraft,
-                            onValueChange = { xTwitterDraft = it },
-                            onOpen = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") },
-                            testTag = "social_x_input"
-                        )
-                        SocialLinkField(
-                            label = "5. YouTube",
-                            placeholder = "Paste YouTube channel or video link",
-                            value = youtubeDraft,
-                            onValueChange = { youtubeDraft = it },
-                            onOpen = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") },
-                            testTag = "social_youtube_input"
-                        )
-                        SocialLinkField(
-                            label = "6. Telegram",
-                            placeholder = "Paste Telegram channel or group link",
-                            value = telegramDraft,
-                            onValueChange = { telegramDraft = it },
-                            onOpen = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") },
-                            testTag = "social_telegram_input"
-                        )
-
-                        Button(
-                            onClick = {
-                                viewModel.updateSocialPlatformLinks(
-                                    facebook = facebookDraft,
-                                    instagram = instagramDraft,
-                                    whatsapp = whatsappDraft,
-                                    xTwitter = xTwitterDraft,
-                                    youtube = youtubeDraft,
-                                    telegram = telegramDraft
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("save_social_links_button")
-                        ) {
-                            Text("Save Social & Video Links", color = Color.White)
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, facebookDraft, "https://www.facebook.com/") }, modifier = Modifier.weight(1f)) { Text("Facebook", maxLines = 1) }
-                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, instagramDraft, "https://www.instagram.com/") }, modifier = Modifier.weight(1f)) { Text("Instagram", maxLines = 1) }
-                            OutlinedButton(onClick = { DeviceActions.openWhatsAppLink(context, whatsappDraft, settings.businessPhone, "Hello!") }, modifier = Modifier.weight(1f)) { Text("WhatsApp", maxLines = 1) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, xTwitterDraft, "https://x.com/") }, modifier = Modifier.weight(1f)) { Text("X", maxLines = 1) }
-                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, youtubeDraft, "https://www.youtube.com/") }, modifier = Modifier.weight(1f)) { Text("YouTube", maxLines = 1) }
-                            OutlinedButton(onClick = { DeviceActions.openSocialLink(context, telegramDraft, "https://t.me/") }, modifier = Modifier.weight(1f)) { Text("Telegram", maxLines = 1) }
-                        }
-                    }
-                }
-            }
 
             // 6. Customer Inquiries & Call Center Replies
             item {
@@ -1272,8 +1421,15 @@ private fun SocialLinkField(
         placeholder = { Text(placeholder) },
         singleLine = true,
         trailingIcon = {
-            IconButton(onClick = onOpen) {
-                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open $label", tint = MagentaPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (value.isNotEmpty()) {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear $label", tint = TextSecondary)
+                    }
+                }
+                IconButton(onClick = onOpen) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open $label", tint = MagentaPrimary)
+                }
             }
         },
         modifier = Modifier

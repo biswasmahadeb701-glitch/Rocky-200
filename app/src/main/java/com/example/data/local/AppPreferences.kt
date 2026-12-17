@@ -32,7 +32,7 @@ data class UserSettingsState(
     val launcherPreset: String = "DEFAULT", // DEFAULT, CLASSIC, FESTIVE, ROYAL
     val codEnabled: Boolean = true,
     val onlinePaymentEnabled: Boolean = true,
-    val defaultDropshipMargin: Double = 2000.0,
+    val defaultDropshipMargin: Double = 0.0,
     val upiSoundEnabled: Boolean = true,
     val codSoundEnabled: Boolean = true,
     val orderConfirmNotif: Boolean = true,
@@ -129,7 +129,7 @@ class AppPreferences(private val context: Context) {
             launcherPreset = prefs[Keys.LAUNCHER_PRESET] ?: "DEFAULT",
             codEnabled = prefs[Keys.COD_ENABLED] ?: true,
             onlinePaymentEnabled = prefs[Keys.ONLINE_ENABLED] ?: true,
-            defaultDropshipMargin = prefs[Keys.DEFAULT_MARGIN] ?: 2000.0,
+            defaultDropshipMargin = prefs[Keys.DEFAULT_MARGIN] ?: 0.0,
             upiSoundEnabled = prefs[Keys.UPI_SOUND] ?: true,
             codSoundEnabled = prefs[Keys.COD_SOUND] ?: true,
             orderConfirmNotif = prefs[Keys.ORDER_NOTIF] ?: true,
@@ -226,6 +226,18 @@ class AppPreferences(private val context: Context) {
     suspend fun setSoundTone(tone: String) = context.dataStore.edit { it[Keys.SOUND_TONE] = tone }
     suspend fun addWalletCredit(amount: Double) = context.dataStore.edit {
         it[Keys.WALLET] = (it[Keys.WALLET] ?: 0.0) + amount
+    }
+    suspend fun withdrawWalletBalance(amount: Double): Boolean {
+        if (amount <= 0.0) return false
+        var succeeded = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.WALLET] ?: 0.0
+            if (current + 0.001 >= amount) {
+                prefs[Keys.WALLET] = (current - amount).coerceAtLeast(0.0)
+                succeeded = true
+            }
+        }
+        return succeeded
     }
     suspend fun setUpdateFeedUrl(url: String) = context.dataStore.edit {
         it[Keys.UPDATE_FEED_URL] = url.trim().ifEmpty { AppUpdateVerifier.DEFAULT_VERSION_JSON_URL }

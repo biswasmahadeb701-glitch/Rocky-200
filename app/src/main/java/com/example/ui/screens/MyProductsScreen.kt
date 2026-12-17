@@ -235,7 +235,7 @@ fun MyProductsScreen(
                                     onOpenProductDetail(product.id)
                                 },
                                 onToggleWishlist = { viewModel.toggleWishlist(product) },
-                                onQuickShare = { viewModel.shareProductForDropship(product, product.defaultMarginInr) }
+                                onQuickShare = { viewModel.shareProduct(product) }
                             )
                         }
                     }

@@ -97,5 +97,51 @@ class UpdateAndLedgerUnitTest {
         assertEquals("Delete Account & Data", com.example.l10n.AppStrings.get("en", "delete_account"))
         assertTrue(com.example.l10n.AppStrings.get("bn", "delete_account").isNotBlank())
         assertTrue(com.example.l10n.AppStrings.get("hi", "delete_account").isNotBlank())
+        assertEquals("Share Product", com.example.l10n.AppStrings.get("en", "dropship_share"))
+    }
+
+    @Test
+    fun `order ledger with zero margin creates no reseller wallet entry and stays balanced`() {
+        val order = OrderEntity(
+            orderNumber = "MRBS-900202",
+            itemsSummary = "1x Handloom Saree",
+            subtotalInr = 1799.0,
+            gstAmountInr = 85.67,
+            totalAmountInr = 1799.0,
+            paymentMethod = "UPI",
+            paymentStatus = "VERIFIED_PAID",
+            orderStatus = "Confirmed",
+            shippingAddress = "Kolkata",
+            gstInvoiceNumber = "GST-90202"
+        )
+        val entries = FinancialLedgerCalculator.buildOrderJournalEntries(order, resellerMarginTotalInr = 0.0)
+        assertTrue(FinancialLedgerCalculator.isBalanced(entries))
+        assertFalse(entries.any { it.accountType == "RESELLER_WALLET" })
+    }
+
+    @Test
+    fun `withdrawal ledger creates balanced debit and credit entries and withdraw label exists`() {
+        assertEquals("Withdraw", com.example.l10n.AppStrings.get("en", "withdraw"))
+        assertEquals("Withdraw", com.example.l10n.AppStrings.get("bn", "withdraw"))
+
+        val entries = FinancialLedgerCalculator.buildWithdrawalEntries(
+            amountInr = 500.0,
+            destination = "9073858424@upi",
+            referenceId = "WD-100001"
+        )
+        assertEquals(2, entries.size)
+        assertTrue(FinancialLedgerCalculator.isBalanced(entries))
+        assertEquals(500.0, entries.filter { it.entryType == "DEBIT" }.sumOf { it.amountInr }, 0.01)
+        assertEquals(500.0, entries.filter { it.entryType == "CREDIT" }.sumOf { it.amountInr }, 0.01)
+    }
+
+    @Test
+    fun `social media and video platforms label exists in supported locales`() {
+        assertEquals(
+            "Social Media & Video Platforms",
+            com.example.l10n.AppStrings.get("en", "social_media_platforms")
+        )
+        assertTrue(com.example.l10n.AppStrings.get("bn", "social_media_platforms").isNotBlank())
+        assertTrue(com.example.l10n.AppStrings.get("hi", "social_media_platforms").isNotBlank())
     }
 }

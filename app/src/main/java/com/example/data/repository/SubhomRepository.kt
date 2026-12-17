@@ -40,12 +40,12 @@ class SubhomRepository(
         dao.updateProduct(product.copy(isWishlisted = !product.isWishlisted))
     }
 
-    suspend fun markProductShared(product: ProductEntity, margin: Double) {
+    suspend fun markProductShared(product: ProductEntity) {
         dao.updateProduct(
             product.copy(
                 isShared = true,
                 sharedAtMillis = System.currentTimeMillis(),
-                defaultMarginInr = margin
+                defaultMarginInr = 0.0
             )
         )
     }
@@ -59,13 +59,13 @@ class SubhomRepository(
         )
     }
 
-    suspend fun addToCart(product: ProductEntity, variant: String, customMargin: Double = 0.0) {
+    suspend fun addToCart(product: ProductEntity, variant: String) {
         val existing = dao.findCartItem(product.id, variant)
         if (existing != null) {
             dao.updateCartItem(
                 existing.copy(
                     quantity = existing.quantity + 1,
-                    resellerMarginInr = customMargin
+                    resellerMarginInr = 0.0
                 )
             )
         } else {
@@ -74,7 +74,7 @@ class SubhomRepository(
                     productId = product.id,
                     productTitle = product.title,
                     unitPriceInr = product.sellingPriceInr,
-                    resellerMarginInr = customMargin,
+                    resellerMarginInr = 0.0,
                     selectedVariant = variant,
                     quantity = 1,
                     drawableKey = product.drawableKey,
@@ -101,9 +101,9 @@ class SubhomRepository(
         paymentMethod: String,
         sellerGstinOrEid: String
     ): OrderEntity {
-        val subtotal = cart.sumOf { (it.unitPriceInr + it.resellerMarginInr) * it.quantity }
+        val subtotal = cart.sumOf { it.unitPriceInr * it.quantity }
         val gstAmount = cart.sumOf {
-            val lineTotal = (it.unitPriceInr + it.resellerMarginInr) * it.quantity
+            val lineTotal = it.unitPriceInr * it.quantity
             (lineTotal * it.gstRatePercent) / (100.0 + it.gstRatePercent)
         }
         val shippingFee = if (shippingScope.startsWith("International")) 450.0 else 0.0
@@ -137,13 +137,8 @@ class SubhomRepository(
 
         // Decrement product stock & stamp out-of-stock timestamp if stock hits 0
         inventoryRepository.decrementStockForOrder(cart, allProducts, now)
-        // Credit reseller margin to wallet if any dropship margin applied
-        val totalMargin = cart.sumOf { it.resellerMarginInr * it.quantity }
-        if (totalMargin > 0) {
-            preferences.addWalletCredit(totalMargin)
-        }
         // Record balanced double-entry accounting ledger entries (idempotent via unique key)
-        val journalEntries = FinancialLedgerCalculator.buildOrderJournalEntries(order, totalMargin)
+        val journalEntries = FinancialLedgerCalculator.buildOrderJournalEntries(order, resellerMarginTotalInr = 0.0)
         dao.insertLedgerEntries(journalEntries)
         dao.clearCart()
         return order
@@ -205,6 +200,26 @@ class SubhomRepository(
 
     suspend fun replyToInquiry(inquiry: InquiryMessageEntity, reply: String) {
         dao.updateInquiry(inquiry.copy(reply = reply))
+    }
+
+    suspend fun withdrawFromWallet(amount: Double, destination: String): Result<String> {
+        if (amount <= 0.0) {
+            return Result.failure(IllegalArgumentException("Enter a valid withdrawal amount."))
+        }
+        val deducted = preferences.withdrawWalletBalance(amount)
+        if (!deducted) {
+            return Result.failure(IllegalStateException("Insufficient wallet balance for withdrawal."))
+        }
+        val now = System.currentTimeMillis()
+        val refId = "WD-${(now % 1_000_000).toString().padStart(6, '0')}"
+        val entries = FinancialLedgerCalculator.buildWithdrawalEntries(
+            amountInr = amount,
+            destination = destination,
+            referenceId = refId,
+            nowMillis = now
+        )
+        dao.insertLedgerEntries(entries)
+        return Result.success(refId)
     }
 
     suspend fun deleteAllPersonalData() {

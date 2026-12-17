@@ -69,7 +69,7 @@ fun VideoFindsScreen(
             ),
             VideoFindItem(
                 id = "vf3",
-                title = "Dropshipping Combo Unboxing: Earn ₹500–₹2,000 Per Order",
+                title = "Festive Combo Unboxing: Silk, Jewelry & Gift Sets",
                 platform = "Instagram Reels",
                 videoUrl = "https://www.instagram.com/",
                 initialViews = 1310,
@@ -255,7 +255,7 @@ fun VideoFindsScreen(
                             OutlinedButton(
                                 onClick = {
                                     pinnedProduct?.let {
-                                        viewModel.shareProductForDropship(it, it.defaultMarginInr)
+                                        viewModel.shareProduct(it)
                                     }
                                 },
                                 modifier = Modifier.weight(1f)

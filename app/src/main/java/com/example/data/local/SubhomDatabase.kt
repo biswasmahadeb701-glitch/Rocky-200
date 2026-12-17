@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.withLock
         WalletLedgerEntryEntity::class,
         AppUpdateRecordEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SubhomDatabase : RoomDatabase() {
@@ -76,6 +76,14 @@ abstract class SubhomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE products SET defaultMarginInr = 0.0")
+                db.execSQL("UPDATE products SET category = 'Festive Specials' WHERE category = 'Dropship Specials'")
+                db.execSQL("UPDATE cart_items SET resellerMarginInr = 0.0")
+            }
+        }
+
         fun getInstance(context: Context): SubhomDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -83,7 +91,7 @@ abstract class SubhomDatabase : RoomDatabase() {
                     SubhomDatabase::class.java,
                     "subhom_bazaar_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(SeedCallback())
                     .build()
                 INSTANCE = instance
@@ -115,7 +123,7 @@ abstract class SubhomDatabase : RoomDatabase() {
                     basePriceInr = 3999.0,
                     discountPercent = 55,
                     sellingPriceInr = 1799.0,
-                    defaultMarginInr = 400.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 5,
                     stockQty = 28,
                     isInternationalShipping = true,
@@ -139,7 +147,7 @@ abstract class SubhomDatabase : RoomDatabase() {
                     basePriceInr = 2499.0,
                     discountPercent = 60,
                     sellingPriceInr = 999.0,
-                    defaultMarginInr = 300.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 3,
                     stockQty = 42,
                     isInternationalShipping = true,
@@ -154,14 +162,14 @@ abstract class SubhomDatabase : RoomDatabase() {
                 ),
                 ProductEntity(
                     title = "Festive Ethnic Clutch, Mojari & Watch Combo",
-                    description = "Curated 3-piece festive accessory set featuring embroidered mojari shoes, satin clutch, and rose-gold wristwatch. High dropship margin item.",
-                    category = "Dropship Specials",
+                    description = "Curated 3-piece festive accessory set featuring embroidered mojari shoes, satin clutch, and rose-gold wristwatch.",
+                    category = "Festive Specials",
                     supplierName = "Subhom Accessories Hub",
                     supplierGstVerified = true,
                     basePriceInr = 2999.0,
                     discountPercent = 50,
                     sellingPriceInr = 1499.0,
-                    defaultMarginInr = 500.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 12,
                     stockQty = 19,
                     isInternationalShipping = true,
@@ -175,14 +183,14 @@ abstract class SubhomDatabase : RoomDatabase() {
                 ),
                 ProductEntity(
                     title = "Poila Boishakh Festive Tangail Cotton Saree",
-                    description = "Breathable pure cotton handloom saree in crimson and ivory weave. Direct factory pricing for resellers and boutiques.",
+                    description = "Breathable pure cotton handloom saree in crimson and ivory weave. Direct factory pricing for boutiques and shoppers.",
                     category = "Sarees & Ethnic",
                     supplierName = "Shantipur Weavers Co-op",
                     supplierGstVerified = false,
                     basePriceInr = 1899.0,
                     discountPercent = 58,
                     sellingPriceInr = 799.0,
-                    defaultMarginInr = 250.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 5,
                     stockQty = 54,
                     isInternationalShipping = false,
@@ -202,7 +210,7 @@ abstract class SubhomDatabase : RoomDatabase() {
                     basePriceInr = 1299.0,
                     discountPercent = 62,
                     sellingPriceInr = 499.0,
-                    defaultMarginInr = 150.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 3,
                     stockQty = 0, // Demonstrates Out-of-Stock badge & 48h auto-delete countdown
                     outOfStockSinceMillis = now - 10_800_000L, // 3 hours out of stock (kept for 45h more)
@@ -215,14 +223,14 @@ abstract class SubhomDatabase : RoomDatabase() {
                 ),
                 ProductEntity(
                     title = "Export-Grade Luxury Watch & Leather Wallet Set",
-                    description = "Premium boxed gift set ready for domestic India & international export dropshipping across UK, US, UAE & Bangladesh.",
+                    description = "Premium boxed gift set ready for domestic India & international export delivery across UK, US, UAE & Bangladesh.",
                     category = "International Export",
                     supplierName = "Mahadeb Global Exports",
                     supplierGstVerified = true,
                     basePriceInr = 4500.0,
                     discountPercent = 56,
                     sellingPriceInr = 1980.0,
-                    defaultMarginInr = 2000.0,
+                    defaultMarginInr = 0.0,
                     gstRatePercent = 18,
                     stockQty = 15,
                     isInternationalShipping = true,
@@ -304,8 +312,8 @@ abstract class SubhomDatabase : RoomDatabase() {
             dao.insertInquiry(
                 InquiryMessageEntity(
                     customerName = "Ananya Sen (Kolkata)",
-                    message = "Is bulk Jamdani saree dropshipping available for international delivery?",
-                    reply = "Yes! Tap Dropship & Earn on any product or contact 9073858424 on WhatsApp.",
+                    message = "Is bulk Jamdani saree delivery available for international orders?",
+                    reply = "Yes! Tap Share on any product or contact 9073858424 on WhatsApp.",
                     channel = "WhatsApp"
                 )
             )

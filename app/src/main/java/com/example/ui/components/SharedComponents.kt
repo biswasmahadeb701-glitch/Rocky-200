@@ -250,7 +250,7 @@ fun ProductGridCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = "Dropship Share",
+                            contentDescription = "Share Product",
                             tint = MagentaPrimary,
                             modifier = Modifier.size(17.dp)
                         )

@@ -134,6 +134,39 @@ object FinancialLedgerCalculator {
         )
     }
 
+    /**
+     * Generates a balanced double-entry journal when a user withdraws funds from their wallet.
+     */
+    fun buildWithdrawalEntries(
+        amountInr: Double,
+        destination: String,
+        referenceId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<WalletLedgerEntryEntity> {
+        val amount = round2(amountInr.coerceAtLeast(0.0))
+        if (amount <= 0.0) return emptyList()
+        return listOf(
+            WalletLedgerEntryEntity(
+                idempotencyKey = "WITHDRAW_DEBIT_$referenceId",
+                accountType = "SELLER_WALLET",
+                entryType = "DEBIT",
+                amountInr = amount,
+                referenceOrderNumber = referenceId,
+                description = "Wallet withdrawal debit ($referenceId) to $destination",
+                createdAtMillis = nowMillis
+            ),
+            WalletLedgerEntryEntity(
+                idempotencyKey = "WITHDRAW_CREDIT_$referenceId",
+                accountType = "BANK_WITHDRAWAL_PAYOUT",
+                entryType = "CREDIT",
+                amountInr = amount,
+                referenceOrderNumber = referenceId,
+                description = "Bank/UPI payout to $destination ($referenceId)",
+                createdAtMillis = nowMillis
+            )
+        )
+    }
+
     fun isBalanced(entries: List<WalletLedgerEntryEntity>): Boolean {
         val debits = round2(entries.filter { it.entryType == "DEBIT" }.sumOf { it.amountInr })
         val credits = round2(entries.filter { it.entryType == "CREDIT" }.sumOf { it.amountInr })

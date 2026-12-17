@@ -77,7 +77,7 @@ fun SupplierScreen(
     var prodLiveSale by remember { mutableStateOf(true) }
     var prodPhotoUri by remember { mutableStateOf<String?>(null) }
 
-    val categories = listOf("Sarees & Ethnic", "Jewelry & Accessories", "Dropship Specials", "International Export")
+    val categories = listOf("Sarees & Ethnic", "Jewelry & Accessories", "Festive Specials", "International Export")
 
     val launchProdPhotoPicker = rememberMediaPickerController("product") { uri ->
         prodPhotoUri = uri
@@ -358,7 +358,7 @@ fun SupplierScreen(
                                                     completedStep = 4
                                                 )
                                             )
-                                            feedback = "Supplier verification saved! You are ready to sell & dropship."
+                                            feedback = "Supplier verification saved! You are ready to sell on Subhom Bazaar."
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),

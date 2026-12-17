@@ -177,17 +177,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeExceptionHandler) { repo.markProductViewed(product) }
     }
 
-    fun shareProductForDropship(product: ProductEntity, margin: Double) {
+    fun shareProduct(product: ProductEntity) {
         _shareDialogProduct.value = product
         viewModelScope.launch(safeExceptionHandler) {
-            repo.markProductShared(product, margin)
+            repo.markProductShared(product)
         }
     }
 
-    fun recordDropshipShare(product: ProductEntity, margin: Double) {
+    fun recordProductShare(product: ProductEntity) {
         viewModelScope.launch(safeExceptionHandler) {
-            repo.markProductShared(product, margin)
-            emitToast("Shared with ₹${margin.toInt()} reseller margin")
+            repo.markProductShared(product)
+            emitToast("Shared ${product.title}")
         }
     }
 
@@ -195,9 +195,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _shareDialogProduct.value = null
     }
 
-    fun addToCart(product: ProductEntity, variant: String, customMargin: Double = 0.0) {
+    fun addToCart(product: ProductEntity, variant: String) {
         viewModelScope.launch(safeExceptionHandler) {
-            repo.addToCart(product, variant, customMargin)
+            repo.addToCart(product, variant)
             emitToast("Added ${product.title} to Cart")
         }
     }
@@ -708,6 +708,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.deleteAllPersonalData()
             DeviceActions.clearPersonalFiles(getApplication())
             emitToast("Your account has been deactivated and all personal data deleted.")
+        }
+    }
+
+    fun withdrawFromWallet(amount: Double) {
+        val currentSettings = settings.value
+        val destination = when {
+            currentSettings.savedUpiId.isNotBlank() -> currentSettings.savedUpiId
+            currentSettings.bankAccountLast4.isNotBlank() -> "A/C ••••${currentSettings.bankAccountLast4}"
+            else -> ""
+        }
+        if (destination.isBlank()) {
+            emitToast("Please add Bank & UPI details before withdrawing.")
+            return
+        }
+        viewModelScope.launch(safeExceptionHandler) {
+            val result = repo.withdrawFromWallet(amount, destination)
+            result.onSuccess { refId ->
+                if (currentSettings.orderConfirmNotif) {
+                    DeviceActions.showLocalNotification(
+                        getApplication(),
+                        "Withdrawal Initiated • $refId",
+                        "₹${amount.toInt()} transfer to $destination"
+                    )
+                }
+                emitToast("Withdrawal of ₹${amount.toInt()} initiated ($refId)")
+            }.onFailure { err ->
+                emitToast(err.message ?: "Unable to process withdrawal.")
+            }
         }
     }
 }

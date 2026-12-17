@@ -79,8 +79,6 @@ fun ProductDetailScreen(
         currentProduct.variantsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("Standard") }
     }
     var selectedVariant by remember(currentProduct.id) { mutableStateOf(variants.first()) }
-    var marginText by remember(currentProduct.id) { mutableStateOf("0") }
-    val customMargin = marginText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
     var reviewText by remember { mutableStateOf("") }
     var reviewRating by remember { mutableIntStateOf(5) }
@@ -107,8 +105,8 @@ fun ProductDetailScreen(
                             tint = if (currentProduct.isWishlisted) MagentaPrimary else TextSecondary
                         )
                     }
-                    IconButton(onClick = { viewModel.shareProductForDropship(currentProduct, currentProduct.defaultMarginInr) }) {
-                        Icon(Icons.Filled.Share, contentDescription = "Dropship Share", tint = MagentaPrimary)
+                    IconButton(onClick = { viewModel.shareProduct(currentProduct) }) {
+                        Icon(Icons.Filled.Share, contentDescription = "Share Product", tint = MagentaPrimary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite)
@@ -124,7 +122,7 @@ fun ProductDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { viewModel.addToCart(currentProduct, selectedVariant, customMargin) },
+                        onClick = { viewModel.addToCart(currentProduct, selectedVariant) },
                         enabled = currentProduct.stockQty > 0,
                         border = BorderStroke(1.dp, MagentaPrimary),
                         modifier = Modifier
@@ -138,7 +136,7 @@ fun ProductDetailScreen(
                     }
                     Button(
                         onClick = {
-                            viewModel.addToCart(currentProduct, selectedVariant, customMargin)
+                            viewModel.addToCart(currentProduct, selectedVariant)
                             onBuyNowNavigateCart()
                         },
                         enabled = currentProduct.stockQty > 0,
@@ -244,39 +242,6 @@ fun ProductDetailScreen(
                                 selectedContainerColor = MagentaLightContainer,
                                 selectedLabelColor = MagentaPrimary
                             )
-                        )
-                    }
-                }
-
-                // Dropship Reseller Banner + Optional Reseller Margin Input
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MagentaLightContainer.copy(alpha = 0.65f)),
-                    border = BorderStroke(1.dp, MagentaSoftBorder),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Dropship & Earn Profit Margin", fontWeight = FontWeight.Bold, color = MagentaPrimary)
-                                Text("Add ₹200–₹2,000 margin and share on WhatsApp, Facebook, Instagram, Telegram or X.", fontSize = 12.sp, color = TextSecondary)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Button(
-                                onClick = { viewModel.shareProductForDropship(currentProduct, customMargin.takeIf { it > 0 } ?: currentProduct.defaultMarginInr) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary)
-                            ) {
-                                Text("Share", fontSize = 12.sp, color = Color.White)
-                            }
-                        }
-                        OutlinedTextField(
-                            value = marginText,
-                            onValueChange = { marginText = it.filter { c -> c.isDigit() } },
-                            label = { Text("Add Reseller Margin for Cart Order (₹)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

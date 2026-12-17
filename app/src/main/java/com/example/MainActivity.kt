@@ -40,7 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.l10n.AppStrings
 import com.example.ui.components.AppUpdateDialogHost
 import com.example.ui.components.BusinessLogoView
-import com.example.ui.components.DropshipShareDialog
+import com.example.ui.components.ProductShareDialog
 import com.example.ui.components.UpdateAvailableBanner
 import com.example.ui.screens.*
 import com.example.ui.theme.*
@@ -53,7 +53,7 @@ sealed interface AppRoute {
     data class MyProducts(val initialTab: Int = 0) : AppRoute
     data object Cart : AppRoute
     data object Account : AppRoute
-    data object AccountSettings : AppRoute
+    data class AccountSettings(val focusSocialSection: Boolean = false) : AppRoute
     data object Supplier : AppRoute
     data object DeliveryPartner : AppRoute
 }
@@ -129,12 +129,17 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
     }
 
     shareTarget?.let { target ->
-        DropshipShareDialog(
+        ProductShareDialog(
             product = target,
             supportPhone = settings.businessPhone,
             businessWebsite = settings.businessWebsite,
+            facebookUrl = settings.facebookUrl,
+            instagramUrl = settings.instagramUrl,
+            whatsappUrl = settings.whatsappUrl,
+            xTwitterUrl = settings.xTwitterUrl,
+            telegramUrl = settings.telegramUrl,
             onDismiss = { vm.dismissShareDialog() },
-            onShareRecorded = { margin -> vm.recordDropshipShare(target, margin) }
+            onShareRecorded = { vm.recordProductShare(target) }
         )
     }
 
@@ -346,7 +351,8 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         onOpenCart = { pushRoute(AppRoute.Cart) },
                         onOpenMyProducts = { tab -> pushRoute(AppRoute.MyProducts(tab)) },
                         onOpenSupplierOnboarding = { pushRoute(AppRoute.Supplier) },
-                        onOpenAccountSettings = { pushRoute(AppRoute.AccountSettings) },
+                        onOpenAccountSettings = { pushRoute(AppRoute.AccountSettings(focusSocialSection = false)) },
+                        onOpenSocialLinks = { pushRoute(AppRoute.AccountSettings(focusSocialSection = true)) },
                         onOpenFollowedShops = {
                             backStack.clear()
                             backStack.add(AppRoute.MainTabs)
@@ -355,9 +361,10 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                     )
                 }
 
-                AppRoute.AccountSettings -> {
+                is AppRoute.AccountSettings -> {
                     AccountSettingsScreen(
                         viewModel = vm,
+                        focusSocialSection = currentRoute.focusSocialSection,
                         onBack = ::popRoute
                     )
                 }
