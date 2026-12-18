@@ -76,6 +76,7 @@ fun HomeScreen(
     val intlOnly by viewModel.internationalOnly.collectAsStateWithLifecycle()
     val cameraSearchState by viewModel.cameraSearchState.collectAsStateWithLifecycle()
     val publicMedia by viewModel.publicMediaAssets.collectAsStateWithLifecycle()
+    val runtimeConfig by viewModel.runtimeConfig.collectAsStateWithLifecycle()
 
     val lang = settings.languageCode
     var showSortMenu by remember { mutableStateOf(false) }
@@ -168,10 +169,10 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundSoft)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // Top Brand Bar
-        Surface(color = SurfaceWhite, shadowElevation = 2.dp) {
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -199,12 +200,12 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = TextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "${settings.businessWebsite} • ${settings.businessPhone}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MagentaPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -218,15 +219,15 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Outlined.FavoriteBorder,
                             contentDescription = "My Products & Wishlist",
-                            tint = TextPrimary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     BadgedBox(
                         badge = {
                             if (cartItems.isNotEmpty()) {
-                                Badge(containerColor = MagentaPrimary) {
-                                    Text("${cartItems.sumOf { it.quantity }}", color = Color.White)
+                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                    Text("${cartItems.sumOf { it.quantity }}", color = MaterialTheme.colorScheme.onPrimary)
                                 }
                             }
                         }
@@ -238,7 +239,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Outlined.ShoppingCart,
                                 contentDescription = "Cart",
-                                tint = TextPrimary
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -259,7 +260,7 @@ fun HomeScreen(
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Outlined.Search, contentDescription = "Search", tint = MagentaPrimary)
+                        Icon(Icons.Outlined.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
                     },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,31 +269,35 @@ fun HomeScreen(
                                     Icon(Icons.Filled.Close, contentDescription = "Clear search")
                                 }
                             }
-                            IconButton(
-                                onClick = { showMicRationale = true },
-                                modifier = Modifier.testTag("voice_search_button")
-                            ) {
-                                Icon(Icons.Outlined.Mic, contentDescription = "Voice Search", tint = MagentaPrimary)
+                            if (runtimeConfig.showVoiceSearch) {
+                                IconButton(
+                                    onClick = { showMicRationale = true },
+                                    modifier = Modifier.testTag("voice_search_button")
+                                ) {
+                                    Icon(Icons.Outlined.Mic, contentDescription = "Voice Search", tint = MaterialTheme.colorScheme.primary)
+                                }
                             }
-                            IconButton(
-                                onClick = launchCameraSearch,
-                                modifier = Modifier.testTag("camera_search_button")
-                            ) {
-                                Icon(
-                                    Icons.Outlined.PhotoCamera,
-                                    contentDescription = AppStrings.get(lang, "camera_search"),
-                                    tint = MagentaPrimary
-                                )
+                            if (runtimeConfig.showCameraSearch) {
+                                IconButton(
+                                    onClick = launchCameraSearch,
+                                    modifier = Modifier.testTag("camera_search_button")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.PhotoCamera,
+                                        contentDescription = AppStrings.get(lang, "camera_search"),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MagentaPrimary,
-                        unfocusedBorderColor = CardBorder,
-                        focusedContainerColor = BackgroundSoft,
-                        unfocusedContainerColor = BackgroundSoft
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedContainerColor = MaterialTheme.colorScheme.background,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.background
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -308,258 +313,255 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Festival Mega Sale Hero Card
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                val (campTitle, campBadge) = campaigns[activeCampaignIndex]
-                val hrs = countdownSeconds / 3600
-                val mins = (countdownSeconds % 3600) / 60
-                val secs = countdownSeconds % 60
+            runtimeConfig.homepageSectionOrder.forEach { sectionId ->
+                when (sectionId) {
+                    com.example.system.HomeSectionId.HERO -> if (runtimeConfig.showHeroBanner) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            val (campTitle, campBadge) = campaigns[activeCampaignIndex]
+                            val effectiveTitle = runtimeConfig.homepageBannerTitle.ifBlank { campTitle }
+                            val effectiveSub = runtimeConfig.homepageBannerSubtitle.ifBlank { "Festival Mega Sale • Direct Factory Prices" }
+                            val hrs = countdownSeconds / 3600
+                            val mins = (countdownSeconds % 3600) / 60
+                            val secs = countdownSeconds % 60
 
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-                ) {
-                    Box(modifier = Modifier.height(166.dp)) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_festival_banner),
-                            contentDescription = "Festival Mega Sale Banner",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            FestiveCrimson.copy(alpha = 0.90f),
-                                            FestiveCrimson.copy(alpha = 0.65f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                             ) {
-                                Surface(
-                                    color = FestiveGold,
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = campBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF4A0000),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                Box(modifier = Modifier.height(166.dp)) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_festival_banner),
+                                        contentDescription = "Festival Mega Sale Banner",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
                                     )
-                                }
-                                Surface(
-                                    color = Color.Black.copy(alpha = 0.55f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = String.format("Ends %02d:%02d:%02d", hrs, mins, secs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = FestiveGoldSoft,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors = listOf(
+                                                        FestiveCrimson.copy(alpha = 0.90f),
+                                                        FestiveCrimson.copy(alpha = 0.65f),
+                                                        Color.Transparent
+                                                    )
+                                                )
+                                            )
                                     )
-                                }
-                            }
-
-                            Column {
-                                Text(
-                                    text = campTitle,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Festival Mega Sale • Direct Factory Prices",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = FestiveGoldSoft
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Quick Role & Business Action Row
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickActionPill(
-                        icon = Icons.Outlined.Storefront,
-                        label = AppStrings.get(lang, "supplier_studio"),
-                        container = MagentaLightContainer,
-                        tint = MagentaPrimary,
-                        onClick = onOpenSupplierStudio
-                    )
-                    QuickActionPill(
-                        icon = Icons.Outlined.DeliveryDining,
-                        label = AppStrings.get(lang, "delivery_partner"),
-                        container = Color(0xFFE0F2FE),
-                        tint = Color(0xFF0369A1),
-                        onClick = onOpenDeliveryPartner
-                    )
-                    QuickActionPill(
-                        icon = Icons.Outlined.Chat,
-                        label = AppStrings.get(lang, "whatsapp_order"),
-                        container = SuccessContainer,
-                        tint = SuccessGreen,
-                        onClick = {
-                            DeviceActions.openWhatsAppLink(
-                                context,
-                                settings.whatsappUrl,
-                                settings.businessPhone,
-                                "Hello ${settings.businessName}, I want to inquire about orders & bulk pricing."
-                            )
-                        }
-                    )
-                    QuickActionPill(
-                        icon = Icons.Outlined.Language,
-                        label = "Visit Website",
-                        container = FestiveGoldSoft,
-                        tint = WarningAmber,
-                        onClick = { DeviceActions.openUrl(context, "https://${settings.businessWebsite}") }
-                    )
-                }
-            }
-
-            // Category Chips & Sort/Filter Strip
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        categories.forEach { cat ->
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { viewModel.setCategory(cat) },
-                                label = { Text(cat) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MagentaPrimary,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box {
-                            OutlinedButton(
-                                onClick = { showSortMenu = true },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(sortOption.label, style = MaterialTheme.typography.labelMedium)
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                SortOption.entries.forEach { opt ->
-                                    DropdownMenuItem(
-                                        text = { Text(opt.label) },
-                                        onClick = {
-                                            viewModel.setSortOption(opt)
-                                            showSortMenu = false
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(color = FestiveGold, shape = RoundedCornerShape(6.dp)) {
+                                                Text(
+                                                    text = campBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF4A0000),
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            Surface(color = Color.Black.copy(alpha = 0.55f), shape = RoundedCornerShape(6.dp)) {
+                                                Text(
+                                                    text = String.format("Ends %02d:%02d:%02d", hrs, mins, secs),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = FestiveGoldSoft,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
                                         }
+
+                                        Column {
+                                            Text(effectiveTitle, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                                            Text(effectiveSub, style = MaterialTheme.typography.bodySmall, color = FestiveGoldSoft)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    com.example.system.HomeSectionId.QUICK_ACTIONS -> if (runtimeConfig.showQuickActions) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                QuickActionPill(
+                                    icon = Icons.Outlined.Storefront,
+                                    label = AppStrings.get(lang, "supplier_studio"),
+                                    container = MagentaLightContainer,
+                                    tint = MagentaPrimary,
+                                    onClick = onOpenSupplierStudio
+                                )
+                                QuickActionPill(
+                                    icon = Icons.Outlined.DeliveryDining,
+                                    label = AppStrings.get(lang, "delivery_partner"),
+                                    container = Color(0xFFE0F2FE),
+                                    tint = Color(0xFF0369A1),
+                                    onClick = onOpenDeliveryPartner
+                                )
+                                QuickActionPill(
+                                    icon = Icons.Outlined.Chat,
+                                    label = AppStrings.get(lang, "whatsapp_order"),
+                                    container = SuccessContainer,
+                                    tint = SuccessGreen,
+                                    onClick = {
+                                        DeviceActions.openWhatsAppLink(
+                                            context,
+                                            settings.whatsappUrl,
+                                            settings.businessPhone,
+                                            "Hello ${settings.businessName}, I want to inquire about orders & bulk pricing."
+                                        )
+                                    }
+                                )
+                                QuickActionPill(
+                                    icon = Icons.Outlined.Language,
+                                    label = "Visit Website",
+                                    container = FestiveGoldSoft,
+                                    tint = WarningAmber,
+                                    onClick = { DeviceActions.openUrl(context, "https://${settings.businessWebsite}") }
+                                )
+                            }
+                        }
+                    }
+
+                    com.example.system.HomeSectionId.CATEGORIES -> if (runtimeConfig.showCategories) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    categories.forEach { cat ->
+                                        FilterChip(
+                                            selected = selectedCategory == cat,
+                                            onClick = { viewModel.setCategory(cat) },
+                                            label = { Text(cat) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box {
+                                        OutlinedButton(
+                                            onClick = { showSortMenu = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(sortOption.label, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSortMenu,
+                                            onDismissRequest = { showSortMenu = false }
+                                        ) {
+                                            SortOption.entries.forEach { opt ->
+                                                DropdownMenuItem(
+                                                    text = { Text(opt.label) },
+                                                    onClick = {
+                                                        viewModel.setSortOption(opt)
+                                                        showSortMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    FilterChip(
+                                        selected = inStockOnly,
+                                        onClick = { viewModel.setInStockOnly(!inStockOnly) },
+                                        label = { Text("In Stock", style = MaterialTheme.typography.labelMedium) }
+                                    )
+                                    FilterChip(
+                                        selected = intlOnly,
+                                        onClick = { viewModel.setInternationalOnly(!intlOnly) },
+                                        label = { Text("Global Ship", style = MaterialTheme.typography.labelMedium) }
                                     )
                                 }
                             }
                         }
-
-                        FilterChip(
-                            selected = inStockOnly,
-                            onClick = { viewModel.setInStockOnly(!inStockOnly) },
-                            label = { Text("In Stock", style = MaterialTheme.typography.labelMedium) }
-                        )
-                        FilterChip(
-                            selected = intlOnly,
-                            onClick = { viewModel.setInternationalOnly(!intlOnly) },
-                            label = { Text("Global Ship", style = MaterialTheme.typography.labelMedium) }
-                        )
                     }
-                }
-            }
 
-            if (publicMedia.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                        border = BorderStroke(1.dp, CardBorder),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_public_media_showcase")
-                    ) {
-                        Box(modifier = Modifier.padding(12.dp)) {
-                            MediaAssetPreviewStrip(
-                                assets = publicMedia,
-                                title = "Public Uploads & Product Media (${publicMedia.size})"
-                            )
+                    com.example.system.HomeSectionId.CATALOG -> {
+                        if (publicMedia.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_public_media_showcase")
+                                ) {
+                                    Box(modifier = Modifier.padding(12.dp)) {
+                                        MediaAssetPreviewStrip(
+                                            assets = publicMedia,
+                                            title = "Public Uploads & Product Media (${publicMedia.size})"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (products.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.SearchOff, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text("No matching products found", style = MaterialTheme.typography.titleMedium)
+                                        Text("Try clearing filters or add products in Seller Studio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        } else {
+                            items(products, key = { it.id }) { product ->
+                                ProductGridCard(
+                                    product = product,
+                                    onClick = {
+                                        viewModel.markViewed(product)
+                                        onOpenProductDetail(product.id)
+                                    },
+                                    onToggleWishlist = { viewModel.toggleWishlist(product) },
+                                    onQuickShare = {
+                                        viewModel.shareProduct(product)
+                                    }
+                                )
+                            }
                         }
                     }
-                }
-            }
-
-            if (products.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
-                        ) {
-                            Icon(Icons.Outlined.SearchOff, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(44.dp))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("No matching products found", style = MaterialTheme.typography.titleMedium)
-                            Text("Try clearing filters or add products in Seller Studio", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
-                    }
-                }
-            } else {
-                items(products, key = { it.id }) { product ->
-                    ProductGridCard(
-                        product = product,
-                        onClick = {
-                            viewModel.markViewed(product)
-                            onOpenProductDetail(product.id)
-                        },
-                        onToggleWishlist = { viewModel.toggleWishlist(product) },
-                        onQuickShare = {
-                            viewModel.shareProduct(product)
-                        }
-                    )
                 }
             }
         }

@@ -63,7 +63,10 @@ data class UserSettingsState(
     val mediaVideoRecordEnabled: Boolean = true,
     val mediaAudioRecordEnabled: Boolean = true,
     val permCameraRequested: Boolean = false,
-    val permMicRequested: Boolean = false
+    val permMicRequested: Boolean = false,
+    val runtimeConfigJson: String = "",
+    val adminPinHash: String = "",
+    val autoHealEnabled: Boolean = true
 )
 
 class AppPreferences(private val context: Context) {
@@ -119,6 +122,9 @@ class AppPreferences(private val context: Context) {
         val MEDIA_AUDIO_RECORD = booleanPreferencesKey("media_audio_record_enabled")
         val PERM_CAM_REQUESTED = booleanPreferencesKey("perm_camera_requested")
         val PERM_MIC_REQUESTED = booleanPreferencesKey("perm_mic_requested")
+        val RUNTIME_CONFIG_JSON = stringPreferencesKey("runtime_config_json")
+        val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_hash")
+        val AUTO_HEAL_ENABLED = booleanPreferencesKey("auto_heal_enabled")
     }
 
     val settingsFlow: Flow<UserSettingsState> = context.dataStore.data.map { prefs ->
@@ -172,7 +178,10 @@ class AppPreferences(private val context: Context) {
             mediaVideoRecordEnabled = prefs[Keys.MEDIA_VIDEO_RECORD] ?: true,
             mediaAudioRecordEnabled = prefs[Keys.MEDIA_AUDIO_RECORD] ?: true,
             permCameraRequested = prefs[Keys.PERM_CAM_REQUESTED] ?: false,
-            permMicRequested = prefs[Keys.PERM_MIC_REQUESTED] ?: false
+            permMicRequested = prefs[Keys.PERM_MIC_REQUESTED] ?: false,
+            runtimeConfigJson = prefs[Keys.RUNTIME_CONFIG_JSON] ?: "",
+            adminPinHash = prefs[Keys.ADMIN_PIN_HASH] ?: "",
+            autoHealEnabled = prefs[Keys.AUTO_HEAL_ENABLED] ?: true
         )
     }
 
@@ -290,6 +299,18 @@ class AppPreferences(private val context: Context) {
         if (mic) prefs[Keys.PERM_MIC_REQUESTED] = true
     }
 
+    suspend fun setRuntimeConfigJson(json: String) = context.dataStore.edit { prefs ->
+        prefs[Keys.RUNTIME_CONFIG_JSON] = json
+    }
+
+    suspend fun setAdminPinHash(hash: String) = context.dataStore.edit { prefs ->
+        prefs[Keys.ADMIN_PIN_HASH] = hash
+    }
+
+    suspend fun setAutoHealEnabled(enabled: Boolean) = context.dataStore.edit { prefs ->
+        prefs[Keys.AUTO_HEAL_ENABLED] = enabled
+    }
+
     suspend fun clearAllPersonalAccountData() = context.dataStore.edit {
         it[Keys.USER_NAME] = ""
         it[Keys.USER_PHONE] = ""
@@ -310,5 +331,7 @@ class AppPreferences(private val context: Context) {
         it[Keys.X_TWITTER_URL] = ""
         it[Keys.YOUTUBE_URL] = ""
         it[Keys.TELEGRAM_URL] = ""
+        it.remove(Keys.RUNTIME_CONFIG_JSON)
+        it.remove(Keys.ADMIN_PIN_HASH)
     }
 }

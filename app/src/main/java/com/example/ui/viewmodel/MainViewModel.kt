@@ -17,6 +17,13 @@ import com.example.media.MediaStorageHelper
 import com.example.media.UploadStatus
 import com.example.media.VisualProductMatcher
 import com.example.media.VisualSearchResponse
+import com.example.ai.AdminAiRepository
+import com.example.system.AdminCommandController
+import com.example.system.ConfigValidationResult
+import com.example.system.RuntimeAppConfig
+import com.example.system.RuntimeConfigValidator
+import com.example.system.SelfHealingEngine
+import com.example.system.SystemVerificationReport
 import com.example.update.*
 import com.example.util.AppHealthMonitor
 import com.example.util.DeviceActions
@@ -54,6 +61,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<UserSettingsState> = repo.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettingsState())
+
+    val runtimeConfig: StateFlow<RuntimeAppConfig> = settings
+        .map { RuntimeAppConfig.fromJson(it.runtimeConfigJson) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RuntimeAppConfig())
+
+    val systemHealthLogs: StateFlow<List<SystemHealthLogEntity>> = repo.systemHealthLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val configCheckpoints: StateFlow<List<ConfigCheckpointEntity>> = repo.configCheckpoints
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allProducts: StateFlow<List<ProductEntity>> = repo.products
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -130,12 +147,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val healthSnapshot: StateFlow<HealthSnapshot> = AppHealthMonitor.snapshot
 
+    private val _verificationReport = MutableStateFlow<SystemVerificationReport?>(null)
+    val verificationReport: StateFlow<SystemVerificationReport?> = _verificationReport.asStateFlow()
+
+    val adminController = AdminCommandController(
+        app = application,
+        scope = viewModelScope,
+        repo = repo,
+        prefs = prefs,
+        aiRepo = AdminAiRepository(),
+        onToast = { emitToast(it) },
+        onRunVerification = { reason -> runFullVerificationAndSelfHeal(reason) }
+    )
+
     private val safeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        val msg = throwable.message ?: throwable::class.java.simpleName
         AppHealthMonitor.recordRecovered(
             source = "ViewModel",
-            issue = throwable.message ?: throwable::class.java.simpleName,
+            issue = msg,
             recoveryAction = "Isolated coroutine error and preserved app state"
         )
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repo.insertSystemHealthLog(
+                    SystemHealthLogEntity(
+                        severity = "WARNING",
+                        category = "RUNTIME",
+                        source = "ViewModelWatchdog",
+                        issue = msg,
+                        rootCause = throwable::class.java.name,
+                        repairAction = "Isolated coroutine failure without disrupting UI",
+                        verificationStatus = "VERIFIED"
+                    )
+                )
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -201,10 +248,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (purged > 0) {
                 emitToast("$purged expired out-of-stock item(s) removed after 48 hours")
             }
-            AppHealthMonitor.runSelfCheck(getApplication(), db.subhomDao().getProductCount())
             val currentSettings = prefs.settingsFlow.first()
+            if (repo.getActiveCheckpoint() == null) {
+                repo.saveConfigCheckpoint(
+                    summary = "Baseline Subhom Bazaar Design",
+                    commandText = "Initial factory setup",
+                    configJson = currentSettings.runtimeConfigJson.ifBlank { RuntimeAppConfig().toJson() },
+                    verifiedPassed = true
+                )
+            }
+            runFullVerificationAndSelfHeal("Startup Watchdog")
             if (currentSettings.autoCheckUpdates) {
                 checkForAppUpdate(manual = false, overrideUrl = currentSettings.updateFeedUrl)
+            }
+
+            // Continuous background monitoring & self-healing watchdog loop
+            while (true) {
+                delay(45_000L)
+                val latest = prefs.settingsFlow.first()
+                if (latest.autoHealEnabled) {
+                    runFullVerificationAndSelfHeal("Continuous Watchdog", recordCleanLog = false)
+                }
             }
         }
     }
@@ -1113,12 +1177,113 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun runFullVerificationAndSelfHeal(
+        reason: String,
+        recordCleanLog: Boolean = true
+    ): SystemVerificationReport {
+        val currentSettings = prefs.settingsFlow.first()
+        var currentCfg = RuntimeAppConfig.fromJson(currentSettings.runtimeConfigJson)
+        val repairs = mutableListOf<String>()
+
+        // Repair 1: Ensure valid runtime config; auto-rollback if corrupted
+        if (RuntimeConfigValidator.validate(currentCfg) is ConfigValidationResult.Invalid) {
+            val fallbackCheckpoint = repo.getActiveCheckpoint()
+            if (fallbackCheckpoint != null) {
+                repo.restoreCheckpoint(fallbackCheckpoint)
+                currentCfg = RuntimeAppConfig.fromJson(fallbackCheckpoint.configJson)
+                repairs += "Auto-rolled back corrupted UI config to checkpoint v${fallbackCheckpoint.versionNumber}"
+            } else {
+                currentCfg = RuntimeAppConfig()
+                prefs.setRuntimeConfigJson(currentCfg.toJson())
+                repairs += "Reset invalid UI config to safe factory defaults"
+            }
+        }
+
+        // Repair 2: Ensure at least one payment method remains enabled for checkout safety
+        var effectiveCod = currentSettings.codEnabled
+        var effectiveOnline = currentSettings.onlinePaymentEnabled
+        if (!effectiveCod && !effectiveOnline) {
+            effectiveCod = true
+            prefs.setPaymentToggles(cod = true, online = effectiveOnline)
+            repairs += "Re-enabled COD because all checkout methods were disabled"
+        }
+
+        // Repair 3: Storage, update .part cache cleanup & catalog check
+        SubhomDatabase.seedInitialCatalog(db.subhomDao())
+        val productCount = db.subhomDao().getProductCount()
+        val storageRepairs = AppHealthMonitor.runSelfCheck(getApplication(), productCount)
+        if (storageRepairs > 0) {
+            repairs += "Cleaned/initialized $storageRepairs storage item(s)"
+        }
+
+        val purged = repo.purgeExpiredOutOfStock()
+        if (purged > 0) {
+            repairs += "Purged $purged expired 48h out-of-stock item(s)"
+        }
+
+        val ledger = ledgerEntries.value
+        val resellList = resellProducts.value
+        val baseReport = SelfHealingEngine.verifySystemInvariants(
+            config = currentCfg,
+            ledgerEntries = ledger,
+            resellProducts = resellList,
+            updateFeedUrl = currentSettings.updateFeedUrl,
+            codEnabled = effectiveCod,
+            onlinePaymentEnabled = effectiveOnline
+        )
+        val finalReport = baseReport.copy(repairsApplied = repairs)
+        _verificationReport.value = finalReport
+
+        AppHealthMonitor.updateVerificationStatus(
+            allPassed = finalReport.allPassed,
+            summary = if (finalReport.allPassed) {
+                "Verified • ${finalReport.checks.size}/${finalReport.checks.size} checks passed • $productCount products"
+            } else {
+                finalReport.criticalAlert ?: "Verification detected issues"
+            }
+        )
+
+        if (repairs.isNotEmpty() || !finalReport.allPassed || recordCleanLog) {
+            repo.insertSystemHealthLog(
+                SystemHealthLogEntity(
+                    severity = if (!finalReport.allPassed) "CRITICAL" else if (repairs.isNotEmpty()) "WARNING" else "INFO",
+                    category = if (!finalReport.allPassed) "SECURITY" else if (repairs.isNotEmpty()) "STORAGE" else "PERFORMANCE",
+                    source = reason,
+                    issue = if (!finalReport.allPassed) {
+                        finalReport.criticalAlert ?: "Verification failure"
+                    } else if (repairs.isNotEmpty()) {
+                        "Detected & auto-repaired ${repairs.size} runtime issue(s)"
+                    } else {
+                        "Automated verification suite (${finalReport.checks.size} checks)"
+                    },
+                    rootCause = finalReport.checks.filter { !it.passed }.joinToString("; ") { it.detail }
+                        .ifBlank { "Routine system health audit" },
+                    repairAction = repairs.joinToString("; ").ifBlank { "No repair needed • All checks green" },
+                    verificationStatus = if (finalReport.allPassed) "VERIFIED" else "FAILED",
+                    rolledBack = repairs.any { it.contains("rolled back", ignoreCase = true) }
+                )
+            )
+        }
+        return finalReport
+    }
+
+    fun setAutoHealEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.setAutoHealEnabled(enabled)
+            emitToast(if (enabled) "Continuous self-healing enabled" else "Continuous watchdog paused")
+        }
+    }
+
     fun runSystemHealthCheck() {
         viewModelScope.launch(safeExceptionHandler) {
-            SubhomDatabase.seedInitialCatalog(db.subhomDao())
-            val count = db.subhomDao().getProductCount()
-            AppHealthMonitor.runSelfCheck(getApplication(), count)
-            emitToast("Health check passed • $count catalog items verified")
+            val report = runFullVerificationAndSelfHeal("Manual Health & Verification")
+            val msg = if (report.allPassed) {
+                "All ${report.checks.size} verification checks passed" +
+                    if (report.repairsApplied.isNotEmpty()) " (${report.repairsApplied.size} auto-repaired)" else ""
+            } else {
+                report.criticalAlert ?: "Verification flagged an issue"
+            }
+            emitToast(msg)
         }
     }
 

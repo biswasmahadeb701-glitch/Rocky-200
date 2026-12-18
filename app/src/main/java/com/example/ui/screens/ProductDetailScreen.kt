@@ -47,6 +47,7 @@ fun ProductDetailScreen(
     val reviews by viewModel.observeReviews(productId).collectAsStateWithLifecycle(initialValue = emptyList())
     val productMedia by viewModel.observeProductMedia(productId).collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val runtimeConfig by viewModel.runtimeConfig.collectAsStateWithLifecycle()
     val lang = settings.languageCode
 
     val currentProduct = product
@@ -117,62 +118,68 @@ fun ProductDetailScreen(
             )
         },
         bottomBar = {
-            Surface(color = SurfaceWhite, shadowElevation = 8.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onResellClick(currentProduct.id) },
-                        enabled = currentProduct.stockQty > 0,
-                        border = BorderStroke(
-                            1.5.dp,
-                            if (currentProduct.stockQty > 0) MagentaPrimary else CardBorder
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MagentaPrimary
-                        ),
+            if (runtimeConfig.showResellButton || runtimeConfig.showBuyNowButton) {
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("detail_resell_button")
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            Icons.Outlined.Sell,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            AppStrings.get(lang, "resell"),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
+                        if (runtimeConfig.showResellButton) {
+                            OutlinedButton(
+                                onClick = { onResellClick(currentProduct.id) },
+                                enabled = currentProduct.stockQty > 0,
+                                border = BorderStroke(
+                                    1.5.dp,
+                                    if (currentProduct.stockQty > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("detail_resell_button")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Sell,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    AppStrings.get(lang, "resell"),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
 
-                    Button(
-                        onClick = {
-                            viewModel.addToCart(currentProduct, selectedVariant)
-                            onBuyNowNavigateCart()
-                        },
-                        enabled = currentProduct.stockQty > 0,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("detail_buy_now")
-                    ) {
-                        Text(
-                            if (currentProduct.stockQty > 0) AppStrings.get(lang, "buy_now") else AppStrings.get(lang, "out_of_stock"),
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        if (runtimeConfig.showBuyNowButton) {
+                            Button(
+                                onClick = {
+                                    viewModel.addToCart(currentProduct, selectedVariant)
+                                    onBuyNowNavigateCart()
+                                },
+                                enabled = currentProduct.stockQty > 0,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("detail_buy_now")
+                            ) {
+                                Text(
+                                    if (currentProduct.stockQty > 0) AppStrings.get(lang, "buy_now") else AppStrings.get(lang, "out_of_stock"),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }

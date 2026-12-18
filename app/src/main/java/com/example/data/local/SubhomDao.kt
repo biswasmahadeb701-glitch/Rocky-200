@@ -236,4 +236,36 @@ interface SubhomDao {
 
     @Query("DELETE FROM resell_orders")
     suspend fun clearResellOrders()
+
+    // System Health & Self-Healing Audit Logs
+    @Query("SELECT * FROM system_health_logs ORDER BY createdAtMillis DESC, id DESC LIMIT 120")
+    fun observeSystemHealthLogs(): Flow<List<SystemHealthLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSystemHealthLog(log: SystemHealthLogEntity): Long
+
+    @Update
+    suspend fun updateSystemHealthLog(log: SystemHealthLogEntity)
+
+    @Query("DELETE FROM system_health_logs WHERE id NOT IN (SELECT id FROM system_health_logs ORDER BY createdAtMillis DESC, id DESC LIMIT 200)")
+    suspend fun trimOldHealthLogs()
+
+    // Runtime Config Checkpoints & Rollback History
+    @Query("SELECT * FROM config_checkpoints ORDER BY versionNumber DESC, id DESC LIMIT 50")
+    fun observeConfigCheckpoints(): Flow<List<ConfigCheckpointEntity>>
+
+    @Query("SELECT * FROM config_checkpoints WHERE isActive = 1 ORDER BY id DESC LIMIT 1")
+    suspend fun getActiveConfigCheckpoint(): ConfigCheckpointEntity?
+
+    @Query("SELECT COALESCE(MAX(versionNumber), 0) FROM config_checkpoints")
+    suspend fun getMaxCheckpointVersion(): Int
+
+    @Query("UPDATE config_checkpoints SET isActive = 0")
+    suspend fun clearActiveCheckpoints()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConfigCheckpoint(checkpoint: ConfigCheckpointEntity): Long
+
+    @Query("UPDATE config_checkpoints SET isActive = 1 WHERE id = :checkpointId")
+    suspend fun markCheckpointActive(checkpointId: Long)
 }

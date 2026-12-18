@@ -37,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.l10n.AppStrings
+import com.example.system.RuntimeAppConfig
 import com.example.ui.components.AppUpdateDialogHost
 import com.example.ui.components.BusinessLogoView
 import com.example.ui.components.ProductShareDialog
@@ -62,6 +64,7 @@ sealed interface AppRoute {
     data object DeliveryPartner : AppRoute
     data class ResellProduct(val productId: Long) : AppRoute
     data object ResellDashboard : AppRoute
+    data class AdminCommandAndHealth(val initialTab: Int = 0) : AppRoute
 }
 
 enum class MainTab(val titleKey: String) {
@@ -75,17 +78,23 @@ enum class MainTab(val titleKey: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
-            SubhomBazaarTheme {
-                SubhomBazaarRoot()
+            val vm: MainViewModel = viewModel()
+            val runtimeConfig by vm.runtimeConfig.collectAsStateWithLifecycle()
+            SubhomBazaarTheme(runtimeConfig = runtimeConfig) {
+                SubhomBazaarRoot(vm = vm, runtimeConfig = runtimeConfig)
             }
         }
     }
 }
 
 @Composable
-fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
+fun SubhomBazaarRoot(
+    vm: MainViewModel = viewModel(),
+    runtimeConfig: RuntimeAppConfig = RuntimeAppConfig()
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val shareTarget by vm.shareDialogProduct.collectAsStateWithLifecycle()
@@ -169,8 +178,8 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (!settings.isLoggedIn) {
             LoginGateScreen(
-                businessName = settings.businessName,
-                website = settings.businessWebsite,
+                businessName = runtimeConfig.loginHeaderText.ifBlank { settings.businessName },
+                website = runtimeConfig.loginSubtitleText.ifBlank { settings.businessWebsite },
                 logoUri = settings.businessLogoUri,
                 logoShape = settings.logoShape,
                 accountDeleted = settings.accountDeleted,
@@ -188,12 +197,13 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         val isWide = maxWidth >= 600.dp
 
                         Scaffold(
+                            containerColor = MaterialTheme.colorScheme.background,
                             snackbarHost = { SnackbarHost(snackbarHostState) },
                             contentWindowInsets = WindowInsets.safeDrawing,
                             bottomBar = {
                                 if (!isWide) {
                                     NavigationBar(
-                                        containerColor = SurfaceWhite,
+                                        containerColor = MaterialTheme.colorScheme.surface,
                                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                                     ) {
                                         MainTab.entries.forEach { tab ->
@@ -215,9 +225,9 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                                                     )
                                                 },
                                                 colors = NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = MagentaPrimary,
-                                                    selectedTextColor = MagentaPrimary,
-                                                    indicatorColor = MagentaLightContainer
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
                                                 ),
                                                 modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                                             )
@@ -233,7 +243,7 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                             ) {
                                 if (isWide) {
                                     NavigationRail(
-                                        containerColor = SurfaceWhite,
+                                        containerColor = MaterialTheme.colorScheme.surface,
                                         modifier = Modifier.fillMaxHeight()
                                     ) {
                                         MainTab.entries.forEach { tab ->
@@ -254,9 +264,9 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                                                     )
                                                 },
                                                 colors = NavigationRailItemDefaults.colors(
-                                                    selectedIconColor = MagentaPrimary,
-                                                    selectedTextColor = MagentaPrimary,
-                                                    indicatorColor = MagentaLightContainer
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
                                                 )
                                             )
                                         }
@@ -368,7 +378,8 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         },
                         onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
                         onOpenProductListing = { pushRoute(AppRoute.ProductListing) },
-                        onOpenResellDashboard = { pushRoute(AppRoute.ResellDashboard) }
+                        onOpenResellDashboard = { pushRoute(AppRoute.ResellDashboard) },
+                        onOpenAdminConsole = { pushRoute(AppRoute.AdminCommandAndHealth(0)) }
                     )
                 }
 
@@ -378,6 +389,15 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         focusSocialSection = currentRoute.focusSocialSection,
                         focusLogoSection = currentRoute.focusLogoSection,
                         onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
+                        onOpenAdminConsole = { pushRoute(AppRoute.AdminCommandAndHealth(1)) },
+                        onBack = ::popRoute
+                    )
+                }
+
+                is AppRoute.AdminCommandAndHealth -> {
+                    AdminCommandAndHealthScreen(
+                        viewModel = vm,
+                        initialTab = currentRoute.initialTab,
                         onBack = ::popRoute
                     )
                 }
@@ -496,7 +516,7 @@ private fun LoginGateScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SurfaceWhite)
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
@@ -504,7 +524,7 @@ private fun LoginGateScreen(
     ) {
         Card(
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             modifier = Modifier.widthIn(max = 460.dp)
         ) {
@@ -514,8 +534,8 @@ private fun LoginGateScreen(
                 modifier = Modifier.padding(20.dp)
             ) {
                 BusinessLogoView(logoUri = logoUri, shapeType = logoShape, size = 72.dp)
-                Text(businessName, style = MaterialTheme.typography.titleLarge, color = MagentaPrimary, textAlign = TextAlign.Center)
-                Text(website, fontSize = 12.sp, color = TextSecondary)
+                Text(businessName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                Text(website, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 if (accountDeleted) {
                     Surface(

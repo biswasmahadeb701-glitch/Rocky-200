@@ -231,3 +231,29 @@ data class ResellOrderEntity(
     val settledAtMillis: Long? = null
 )
 
+@Entity(tableName = "system_health_logs")
+data class SystemHealthLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val severity: String, // "INFO", "WARNING", "CRITICAL"
+    val category: String, // "UI", "DATABASE", "NETWORK", "API", "AUTH", "SECURITY", "PERFORMANCE", "UPDATE", "STORAGE"
+    val source: String,
+    val issue: String,
+    val rootCause: String,
+    val repairAction: String,
+    val verificationStatus: String = "VERIFIED", // "VERIFIED", "FAILED", "ROLLED_BACK", "PENDING"
+    val aiDiagnosis: String? = null,
+    val rolledBack: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "config_checkpoints")
+data class ConfigCheckpointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val versionNumber: Int,
+    val summary: String,
+    val commandText: String,
+    val configJson: String,
+    val verifiedPassed: Boolean = true,
+    val isActive: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)

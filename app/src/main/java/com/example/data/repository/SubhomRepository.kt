@@ -22,6 +22,8 @@ class SubhomRepository(
     val publicMediaAssets: Flow<List<MediaAssetEntity>> = dao.observePublicMediaAssets()
     val resellProducts: Flow<List<ResellProductEntity>> = dao.observeResellProducts()
     val resellOrders: Flow<List<ResellOrderEntity>> = dao.observeResellOrders()
+    val systemHealthLogs: Flow<List<SystemHealthLogEntity>> = dao.observeSystemHealthLogs()
+    val configCheckpoints: Flow<List<ConfigCheckpointEntity>> = dao.observeConfigCheckpoints()
     val settings: Flow<UserSettingsState> = preferences.settingsFlow
 
     fun observeProduct(id: Long): Flow<ProductEntity?> = inventoryRepository.observeProduct(id)
@@ -469,6 +471,43 @@ class SubhomRepository(
     suspend fun publishMediaAssets(ids: List<Long>) {
         if (ids.isNotEmpty()) dao.publishMediaAssets(ids)
     }
+
+    suspend fun insertSystemHealthLog(log: SystemHealthLogEntity): Long {
+        val id = dao.insertSystemHealthLog(log)
+        dao.trimOldHealthLogs()
+        return id
+    }
+
+    suspend fun updateSystemHealthLog(log: SystemHealthLogEntity) = dao.updateSystemHealthLog(log)
+
+    suspend fun saveConfigCheckpoint(
+        summary: String,
+        commandText: String,
+        configJson: String,
+        verifiedPassed: Boolean
+    ): ConfigCheckpointEntity {
+        val nextVersion = dao.getMaxCheckpointVersion() + 1
+        dao.clearActiveCheckpoints()
+        val entity = ConfigCheckpointEntity(
+            versionNumber = nextVersion,
+            summary = summary,
+            commandText = commandText,
+            configJson = configJson,
+            verifiedPassed = verifiedPassed,
+            isActive = true
+        )
+        val id = dao.insertConfigCheckpoint(entity)
+        preferences.setRuntimeConfigJson(configJson)
+        return entity.copy(id = id)
+    }
+
+    suspend fun restoreCheckpoint(checkpoint: ConfigCheckpointEntity) {
+        dao.clearActiveCheckpoints()
+        dao.markCheckpointActive(checkpoint.id)
+        preferences.setRuntimeConfigJson(checkpoint.configJson)
+    }
+
+    suspend fun getActiveCheckpoint(): ConfigCheckpointEntity? = dao.getActiveConfigCheckpoint()
 
     suspend fun deleteAllPersonalData() {
         dao.clearCart()

@@ -11,7 +11,8 @@ data class HealthEvent(
     val timestampMillis: Long,
     val source: String,
     val issue: String,
-    val recoveryAction: String
+    val recoveryAction: String,
+    val severity: String = "INFO"
 )
 
 data class HealthSnapshot(
@@ -19,7 +20,12 @@ data class HealthSnapshot(
     val recoveredCount: Int = 0,
     val lastCheckMillis: Long = System.currentTimeMillis(),
     val lastStatusMessage: String = "All systems operational • Continuous monitoring active",
-    val recentEvents: List<HealthEvent> = emptyList()
+    val recentEvents: List<HealthEvent> = emptyList(),
+    val criticalAlertsCount: Int = 0,
+    val usedMemoryMb: Int = 0,
+    val maxMemoryMb: Int = 0,
+    val securityStatus: String = "App Check + HTTPS OTA Verified",
+    val lastVerificationPassed: Boolean = true
 )
 
 object AppHealthMonitor {
@@ -32,10 +38,11 @@ object AppHealthMonitor {
             timestampMillis = now,
             source = source,
             issue = issue,
-            recoveryAction = recoveryAction
+            recoveryAction = recoveryAction,
+            severity = "WARNING"
         )
         _snapshot.update { cur ->
-            val updatedEvents = (listOf(event) + cur.recentEvents).take(20)
+            val updatedEvents = (listOf(event) + cur.recentEvents).take(25)
             cur.copy(
                 isHealthy = true,
                 recoveredCount = cur.recoveredCount + 1,
@@ -46,7 +53,45 @@ object AppHealthMonitor {
         }
     }
 
-    fun runSelfCheck(context: Context, productCount: Int) {
+    fun recordCritical(source: String, issue: String, mitigation: String) {
+        val now = System.currentTimeMillis()
+        val event = HealthEvent(
+            timestampMillis = now,
+            source = source,
+            issue = issue,
+            recoveryAction = mitigation,
+            severity = "CRITICAL"
+        )
+        _snapshot.update { cur ->
+            val updatedEvents = (listOf(event) + cur.recentEvents).take(25)
+            cur.copy(
+                isHealthy = false,
+                criticalAlertsCount = cur.criticalAlertsCount + 1,
+                lastCheckMillis = now,
+                lastStatusMessage = "Attention ($source): $issue",
+                recentEvents = updatedEvents,
+                lastVerificationPassed = false
+            )
+        }
+    }
+
+    fun updateVerificationStatus(allPassed: Boolean, summary: String) {
+        val runtime = Runtime.getRuntime()
+        val usedMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).toInt()
+        val maxMb = (runtime.maxMemory() / (1024L * 1024L)).toInt()
+        _snapshot.update { cur ->
+            cur.copy(
+                isHealthy = allPassed,
+                lastVerificationPassed = allPassed,
+                usedMemoryMb = usedMb,
+                maxMemoryMb = maxMb,
+                lastCheckMillis = System.currentTimeMillis(),
+                lastStatusMessage = summary
+            )
+        }
+    }
+
+    fun runSelfCheck(context: Context, productCount: Int): Int {
         val now = System.currentTimeMillis()
         var repairs = 0
         try {
@@ -65,20 +110,28 @@ object AppHealthMonitor {
             val imagesDir = File(context.filesDir, "images")
             if (!imagesDir.exists()) {
                 imagesDir.mkdirs()
+                repairs++
             }
         } catch (t: Throwable) {
             recordRecovered("StorageCheck", t.message ?: "Cache repair", "Reinitialized directories")
-            return
+            return repairs
         }
+
+        val runtime = Runtime.getRuntime()
+        val usedMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).toInt()
+        val maxMb = (runtime.maxMemory() / (1024L * 1024L)).toInt()
 
         _snapshot.update { cur ->
             cur.copy(
                 isHealthy = true,
                 recoveredCount = cur.recoveredCount + repairs,
                 lastCheckMillis = now,
+                usedMemoryMb = usedMb,
+                maxMemoryMb = maxMb,
                 lastStatusMessage = "Healthy • $productCount products verified" +
                     if (repairs > 0) " • $repairs cache item(s) repaired" else ""
             )
         }
+        return repairs
     }
 }

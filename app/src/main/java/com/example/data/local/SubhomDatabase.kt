@@ -25,9 +25,11 @@ import kotlinx.coroutines.sync.withLock
         AppUpdateRecordEntity::class,
         MediaAssetEntity::class,
         ResellProductEntity::class,
-        ResellOrderEntity::class
+        ResellOrderEntity::class,
+        SystemHealthLogEntity::class,
+        ConfigCheckpointEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class SubhomDatabase : RoomDatabase() {
@@ -183,6 +185,42 @@ abstract class SubhomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `system_health_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `severity` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `issue` TEXT NOT NULL,
+                        `rootCause` TEXT NOT NULL,
+                        `repairAction` TEXT NOT NULL,
+                        `verificationStatus` TEXT NOT NULL,
+                        `aiDiagnosis` TEXT,
+                        `rolledBack` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `config_checkpoints` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `versionNumber` INTEGER NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `commandText` TEXT NOT NULL,
+                        `configJson` TEXT NOT NULL,
+                        `verifiedPassed` INTEGER NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): SubhomDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -196,7 +234,8 @@ abstract class SubhomDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .addCallback(SeedCallback())
                     .build()

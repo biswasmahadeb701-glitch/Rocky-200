@@ -452,6 +452,106 @@ class UpdateAndLedgerUnitTest {
         assertEquals(200.0, summary.availableProfitBalanceInr, 0.01)
         assertEquals(100.0, summary.pendingProfitInr, 0.01)
     }
+
+    @Test
+    fun `runtime config validates hex colors, homepage sections, and serializes cleanly`() {
+        val defaultCfg = com.example.system.RuntimeAppConfig()
+        assertTrue(com.example.system.RuntimeConfigValidator.validate(defaultCfg) is com.example.system.ConfigValidationResult.Valid)
+
+        val blackCfg = defaultCfg.copy(
+            themeMode = "CUSTOM",
+            customBackgroundHex = "#000000",
+            customSurfaceHex = "#121212",
+            customPrimaryHex = "#F472D0",
+            homepageSectionOrder = listOf(
+                com.example.system.HomeSectionId.CATEGORIES,
+                com.example.system.HomeSectionId.HERO,
+                com.example.system.HomeSectionId.QUICK_ACTIONS,
+                com.example.system.HomeSectionId.CATALOG
+            )
+        )
+        assertTrue(com.example.system.RuntimeConfigValidator.validate(blackCfg) is com.example.system.ConfigValidationResult.Valid)
+        val roundTripped = com.example.system.RuntimeAppConfig.fromJson(blackCfg.toJson())
+        assertEquals("CUSTOM", roundTripped.themeMode)
+        assertEquals("#000000", roundTripped.customBackgroundHex)
+        assertEquals(com.example.system.HomeSectionId.CATEGORIES, roundTripped.homepageSectionOrder.first())
+
+        val invalidHex = defaultCfg.copy(themeMode = "CUSTOM", customBackgroundHex = "not-a-color")
+        assertTrue(com.example.system.RuntimeConfigValidator.validate(invalidHex) is com.example.system.ConfigValidationResult.Invalid)
+    }
+
+    @Test
+    fun `ai plan mapper applies live runtime theme, layout reorder, button hide, and custom settings option`() {
+        val json = """
+            {
+              "executionScope": "LIVE_RUNTIME",
+              "assistantReply": "Switching to pure black AMOLED background and moving categories to top.",
+              "changeSummary": "Black background + top categories",
+              "safetyNotes": "High-contrast light text preserved",
+              "themeMode": "BLACK_AMOLED",
+              "customBackgroundHex": "#000000",
+              "customSurfaceHex": "#101014",
+              "customPrimaryHex": "",
+              "moveCategoriesToTop": "TOP",
+              "heroBannerState": "UNCHANGED",
+              "quickActionsState": "UNCHANGED",
+              "categoriesState": "SHOW",
+              "resellButtonState": "HIDE",
+              "buyNowButtonState": "SHOW",
+              "cameraSearchState": "UNCHANGED",
+              "voiceSearchState": "UNCHANGED",
+              "codPaymentState": "UNCHANGED",
+              "onlinePaymentState": "UNCHANGED",
+              "homepageBannerTitle": "Midnight Mega Sale",
+              "homepageBannerSubtitle": "UNCHANGED",
+              "loginHeaderText": "UNCHANGED",
+              "loginSubtitleText": "UNCHANGED",
+              "addSettingsTitle": "Express Packaging",
+              "addSettingsSubtitle": "Enable eco-friendly festive wrapping",
+              "codePatchGuidance": ""
+            }
+        """.trimIndent()
+        val plan = com.example.ai.AiPlanMapper.parseCommandPlanJson(json)
+        val initial = com.example.system.RuntimeAppConfig()
+        val updated = com.example.ai.AiPlanMapper.applyPlanToConfig(plan, initial)
+
+        assertEquals("BLACK_AMOLED", updated.themeMode)
+        assertEquals(com.example.system.HomeSectionId.CATEGORIES, updated.homepageSectionOrder.first())
+        assertFalse(updated.showResellButton)
+        assertTrue(updated.showBuyNowButton)
+        assertEquals("Midnight Mega Sale", updated.homepageBannerTitle)
+        assertEquals(1, updated.customSettingsOptions.size)
+        assertEquals("Express Packaging", updated.customSettingsOptions.first().title)
+
+        val diffs = com.example.system.RuntimeConfigValidator.describeDiff(initial, updated)
+        assertTrue(diffs.any { it.contains("BLACK_AMOLED") })
+        assertTrue(diffs.any { it.contains("Hide Resell Button") })
+        assertTrue(diffs.any { it.contains("Express Packaging") })
+    }
+
+    @Test
+    fun `self healing verification detects broken invariants and passes clean state`() {
+        val cleanCfg = com.example.system.RuntimeAppConfig()
+        val passReport = com.example.system.SelfHealingEngine.verifySystemInvariants(
+            config = cleanCfg,
+            ledgerEntries = emptyList(),
+            resellProducts = emptyList(),
+            updateFeedUrl = AppUpdateVerifier.DEFAULT_VERSION_JSON_URL,
+            codEnabled = true,
+            onlinePaymentEnabled = true
+        )
+        assertTrue(passReport.allPassed)
+        assertEquals(5, passReport.checks.size)
+
+        val failReport = com.example.system.SelfHealingEngine.verifySystemInvariants(
+            config = cleanCfg.copy(themeMode = "INVALID_MODE"),
+            ledgerEntries = emptyList(),
+            resellProducts = emptyList(),
+            updateFeedUrl = "http://insecure.example.com/version.json",
+            codEnabled = false,
+            onlinePaymentEnabled = false
+        )
+        assertFalse(failReport.allPassed)
+        assertEquals(3, failReport.checks.count { !it.passed })
+    }
 }
-
-

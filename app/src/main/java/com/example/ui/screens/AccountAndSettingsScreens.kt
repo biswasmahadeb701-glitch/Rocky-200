@@ -61,7 +61,8 @@ fun AccountScreen(
     onOpenFollowedShops: () -> Unit,
     onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding,
     onOpenProductListing: () -> Unit = {},
-    onOpenResellDashboard: () -> Unit = {}
+    onOpenResellDashboard: () -> Unit = {},
+    onOpenAdminConsole: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -405,10 +406,10 @@ fun AccountScreen(
     }
 
     Scaffold(
-        containerColor = BackgroundSoft,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -656,6 +657,16 @@ fun AccountScreen(
             }
             item {
                 AccountMenuRow(
+                    icon = Icons.Outlined.HealthAndSafety,
+                    title = "AI Auto-Update & Self-Healing",
+                    subtitle = "Admin AI chat updater, health diagnostics & rollback checkpoints",
+                    badge = "Admin",
+                    onClick = onOpenAdminConsole,
+                    testTag = "ai_update_health_row"
+                )
+            }
+            item {
+                AccountMenuRow(
                     icon = Icons.Outlined.Stars,
                     title = AppStrings.get(lang, "credits"),
                     trailingText = "₹${settings.creditsBalanceInr.toInt()}",
@@ -833,10 +844,12 @@ fun AccountSettingsScreen(
     focusSocialSection: Boolean = false,
     focusLogoSection: Boolean = false,
     onOpenPublicUpload: () -> Unit = {},
+    onOpenAdminConsole: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val runtimeConfig by viewModel.runtimeConfig.collectAsStateWithLifecycle()
     val inquiries by viewModel.inquiries.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
@@ -1560,6 +1573,45 @@ fun AccountSettingsScreen(
                                 .testTag("run_health_check_button")
                         ) {
                             Text("Run System Health & Storage Check")
+                        }
+                        Button(
+                            onClick = onOpenAdminConsole,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_ai_admin_console_btn")
+                        ) {
+                            Text("Open AI Auto-Update & Health Console", color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+            }
+
+            if (runtimeConfig.customSettingsOptions.isNotEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("custom_ai_settings_card")
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Custom AI Settings Options", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            runtimeConfig.customSettingsOptions.forEach { opt ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.background,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(opt.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        if (opt.subtitle.isNotBlank()) {
+                                            Text(opt.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
