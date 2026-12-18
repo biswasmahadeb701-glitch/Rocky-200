@@ -148,6 +148,7 @@ object DeviceActions {
     suspend fun clearPersonalFiles(context: Context) = withContext(Dispatchers.IO) {
         try {
             File(context.filesDir, "images").deleteRecursively()
+            File(context.filesDir, "media_uploads").deleteRecursively()
             File(context.cacheDir, "camera").deleteRecursively()
             File(context.cacheDir, "updates").deleteRecursively()
         } catch (t: Throwable) {

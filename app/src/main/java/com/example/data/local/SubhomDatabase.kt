@@ -22,9 +22,10 @@ import kotlinx.coroutines.sync.withLock
         FollowedShopEntity::class,
         InquiryMessageEntity::class,
         WalletLedgerEntryEntity::class,
-        AppUpdateRecordEntity::class
+        AppUpdateRecordEntity::class,
+        MediaAssetEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class SubhomDatabase : RoomDatabase() {
@@ -84,6 +85,36 @@ abstract class SubhomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `media_assets` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER,
+                        `mediaType` TEXT NOT NULL,
+                        `fileName` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `localUri` TEXT NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `progressPercent` INTEGER NOT NULL,
+                        `errorMessage` TEXT,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN isPublicPublished INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE media_assets ADD COLUMN isPublicPublished INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): SubhomDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -91,7 +122,7 @@ abstract class SubhomDatabase : RoomDatabase() {
                     SubhomDatabase::class.java,
                     "subhom_bazaar_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(SeedCallback())
                     .build()
                 INSTANCE = instance

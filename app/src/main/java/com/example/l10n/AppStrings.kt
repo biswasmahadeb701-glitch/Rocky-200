@@ -33,12 +33,8 @@ object AppStrings {
             "shared_products_tab" to "Shared Products",
             "recently_viewed_tab" to "Recently Viewed",
             "in_stock_only" to "Show only products that are in stock",
-            "pay_later_banner" to "Save up to ₹120 on wishlist! Buy now, pay next month",
-            "activate" to "Activate",
             "help_center" to "Help Center",
-            "refer_earn" to "Refer & Earn",
             "my_payments" to "My Payments",
-            "pay_later" to "Subhom Pay Later",
             "bank_upi" to "Bank & UPI Details",
             "payments_refunds" to "Payments & Refunds",
             "my_activity" to "My Activity",
@@ -58,7 +54,6 @@ object AppStrings {
             "logout" to "Logout",
             "search_hint" to "Search sarees, jewelry, accessories...",
             "live_sale_badge" to "LIVE SALE",
-            "add_to_cart" to "Add to Cart",
             "buy_now" to "Buy Now",
             "out_of_stock" to "Out of Stock",
             "in_stock" to "In Stock",
@@ -71,7 +66,8 @@ object AppStrings {
             "check_updates" to "Check for Updates",
             "delete_account" to "Delete Account & Data",
             "withdraw" to "Withdraw",
-            "social_media_platforms" to "Social Media & Video Platforms"
+            "social_media_platforms" to "Social Media & Video Platforms",
+            "camera_search" to "Camera Search"
         ),
         "bn" to mapOf(
             "nav_home" to "হোম",
@@ -85,12 +81,8 @@ object AppStrings {
             "shared_products_tab" to "শেয়ার করা হয়েছে",
             "recently_viewed_tab" to "দেখা হয়েছে",
             "in_stock_only" to "শুধু সেই প্রোডাক্টগুলো দেখান যেগুলো স্টকে আছে",
-            "pay_later_banner" to "উইশলিস্টে ₹120 পর্যন্ত বাঁচান! এখন কিনুন, পরের মাসে পেমেন্ট করুন",
-            "activate" to "চালু করুন",
             "help_center" to "সহায়তা কেন্দ্র",
-            "refer_earn" to "Refer & Earn",
             "my_payments" to "আমার পেমেন্ট",
-            "pay_later" to "Subhom Pay Later",
             "bank_upi" to "ব্যাংক ও UPI-এর বিবরণ",
             "payments_refunds" to "পেমেন্ট ও রিফান্ড",
             "my_activity" to "আমার অ্যাক্টিভিটি",
@@ -110,7 +102,6 @@ object AppStrings {
             "logout" to "লগআউট",
             "search_hint" to "শাড়ি, গয়না, অ্যাক্সেসরিজ খুঁজুন...",
             "live_sale_badge" to "লাইভ সেল",
-            "add_to_cart" to "কার্টে যোগ করুন",
             "buy_now" to "এখনই কিনুন",
             "out_of_stock" to "স্টক শেষ",
             "in_stock" to "স্টকে আছে",
@@ -123,7 +114,8 @@ object AppStrings {
             "check_updates" to "আপডেট পরীক্ষা করুন",
             "delete_account" to "অ্যাকাউন্ট ও ডেটা মুছুন",
             "withdraw" to "Withdraw",
-            "social_media_platforms" to "সোশ্যাল মিডিয়া ও ভিডিও প্ল্যাটফর্ম"
+            "social_media_platforms" to "সোশ্যাল মিডিয়া ও ভিডিও প্ল্যাটফর্ম",
+            "camera_search" to "ক্যামেরা সার্চ"
         ),
         "hi" to mapOf(
             "nav_home" to "होम",
@@ -138,9 +130,7 @@ object AppStrings {
             "recently_viewed_tab" to "हाल ही में देखे गए",
             "in_stock_only" to "केवल स्टॉक में उपलब्ध प्रोडक्ट्स दिखाएं",
             "help_center" to "सहायता केंद्र",
-            "refer_earn" to "रेफर और कमाएं",
             "my_payments" to "मेरे पेमेंट्स",
-            "pay_later" to "Subhom Pay Later",
             "bank_upi" to "बैंक और UPI विवरण",
             "payments_refunds" to "पेमेंट और रिफंड",
             "my_activity" to "मेरी गतिविधि",
@@ -164,7 +154,8 @@ object AppStrings {
             "check_updates" to "अपडेट जांचें",
             "delete_account" to "अकाउंट और डेटा हटाएं",
             "withdraw" to "Withdraw",
-            "social_media_platforms" to "सोशल मीडिया और वीडियो प्लेटफॉर्म"
+            "social_media_platforms" to "सोशल मीडिया और वीडियो प्लेटफॉर्म",
+            "camera_search" to "कैमरा सर्च"
         ),
         "te" to mapOf(
             "nav_home" to "హోమ్", "nav_categories" to "కేటగిరీలు", "nav_mall" to "మాల్",

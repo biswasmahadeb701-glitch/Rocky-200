@@ -158,4 +158,32 @@ interface SubhomDao {
 
     @Query("UPDATE followed_shops SET isFollowed = 0")
     suspend fun resetFollowedShops()
+
+    // Media Assets (Photos, Videos, Audio)
+    @Query("SELECT * FROM media_assets ORDER BY createdAtMillis DESC, id DESC")
+    fun observeAllMediaAssets(): Flow<List<MediaAssetEntity>>
+
+    @Query("SELECT * FROM media_assets WHERE isPublicPublished = 1 ORDER BY createdAtMillis DESC, id DESC")
+    fun observePublicMediaAssets(): Flow<List<MediaAssetEntity>>
+
+    @Query("SELECT * FROM media_assets WHERE productId = :productId AND isPublicPublished = 1 ORDER BY createdAtMillis DESC, id DESC")
+    fun observeMediaForProduct(productId: Long): Flow<List<MediaAssetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMediaAsset(asset: MediaAssetEntity): Long
+
+    @Update
+    suspend fun updateMediaAsset(asset: MediaAssetEntity)
+
+    @Query("DELETE FROM media_assets WHERE id = :id")
+    suspend fun deleteMediaAssetById(id: Long)
+
+    @Query("UPDATE media_assets SET productId = :productId, isPublicPublished = 1 WHERE id IN (:ids)")
+    suspend fun linkMediaAssetsToProduct(ids: List<Long>, productId: Long)
+
+    @Query("UPDATE media_assets SET isPublicPublished = 1 WHERE id IN (:ids)")
+    suspend fun publishMediaAssets(ids: List<Long>)
+
+    @Query("DELETE FROM media_assets")
+    suspend fun clearMediaAssets()
 }

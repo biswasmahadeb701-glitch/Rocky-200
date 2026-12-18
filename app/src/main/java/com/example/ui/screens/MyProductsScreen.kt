@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
@@ -135,46 +134,6 @@ fun MyProductsScreen(
                         },
                         modifier = Modifier.testTag("my_products_tab_$idx")
                     )
-                }
-            }
-
-            // Promotional Pay Later Banner
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MagentaLightContainer.copy(alpha = 0.7f)),
-                border = BorderStroke(1.dp, MagentaSoftBorder),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.CardGiftcard, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = AppStrings.get(lang, "pay_later_banner"),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = { viewModel.activatePayLater() },
-                        border = BorderStroke(1.dp, MagentaPrimary),
-                        modifier = Modifier.testTag("activate_pay_later_button")
-                    ) {
-                        Text(
-                            text = if (settings.payLaterActivated) "Active" else AppStrings.get(lang, "activate"),
-                            color = if (settings.payLaterActivated) SuccessGreen else MagentaPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
             }
 

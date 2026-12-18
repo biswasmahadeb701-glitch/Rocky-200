@@ -357,7 +357,8 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                             backStack.clear()
                             backStack.add(AppRoute.MainTabs)
                             activeTab = MainTab.MALL
-                        }
+                        },
+                        onOpenPublicUpload = { pushRoute(AppRoute.Supplier) }
                     )
                 }
 
@@ -365,6 +366,7 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                     AccountSettingsScreen(
                         viewModel = vm,
                         focusSocialSection = currentRoute.focusSocialSection,
+                        onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
                         onBack = ::popRoute
                     )
                 }

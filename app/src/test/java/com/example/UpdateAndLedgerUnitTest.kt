@@ -144,4 +144,125 @@ class UpdateAndLedgerUnitTest {
         assertTrue(com.example.l10n.AppStrings.get("bn", "social_media_platforms").isNotBlank())
         assertTrue(com.example.l10n.AppStrings.get("hi", "social_media_platforms").isNotBlank())
     }
+
+    @Test
+    fun `camera search string exists and add_to_cart key is removed`() {
+        assertEquals("Camera Search", com.example.l10n.AppStrings.get("en", "camera_search"))
+        assertTrue(com.example.l10n.AppStrings.get("bn", "camera_search").isNotBlank())
+        assertTrue(com.example.l10n.AppStrings.get("hi", "camera_search").isNotBlank())
+        assertEquals("add_to_cart", com.example.l10n.AppStrings.get("en", "add_to_cart"))
+        assertEquals("add_to_cart", com.example.l10n.AppStrings.get("bn", "add_to_cart"))
+    }
+
+    @Test
+    fun `visual product matcher classifies exact, similar, and no match tiers`() {
+        val sareeProduct = com.example.data.local.ProductEntity(
+            title = "Royal Jamdani Silk Saree",
+            description = "Festive crimson saree",
+            category = "Sarees",
+            supplierName = "Subhom Handloom",
+            basePriceInr = 3999.0,
+            discountPercent = 45,
+            sellingPriceInr = 2199.0,
+            defaultMarginInr = 350.0,
+            stockQty = 20,
+            drawableKey = "saree",
+            rating = 4.8,
+            reviewCount = 240
+        )
+        val jewelryProduct = sareeProduct.copy(
+            id = 2,
+            title = "24K Gold-Plated Bridal Necklace",
+            category = "Jewelry",
+            drawableKey = "jewelry"
+        )
+        val magentaVec = com.example.media.VisualFeatureVector(
+            bins = DoubleArray(18) { if (it == 14) 0.9 else 0.005 },
+            avgBrightness = 0.55,
+            warmRatio = 0.05,
+            magentaRatio = 0.70,
+            darkRatio = 0.10,
+            summaryLabel = "Crimson & Magenta Festive Tones"
+        )
+        val partialGoldVec = com.example.media.VisualFeatureVector(
+            bins = DoubleArray(18) { if (it == 1) 0.5 else if (it == 14) 0.35 else 0.01 },
+            avgBrightness = 0.65,
+            warmRatio = 0.55,
+            magentaRatio = 0.15,
+            darkRatio = 0.05,
+            summaryLabel = "Gold & Warm Zari Tones"
+        )
+        val orthogonalDarkVec = com.example.media.VisualFeatureVector(
+            bins = DoubleArray(18) { if (it == 15) 1.0 else 0.0 },
+            avgBrightness = 0.10,
+            warmRatio = 0.0,
+            magentaRatio = 0.0,
+            darkRatio = 0.95,
+            summaryLabel = "Classic Dark & Leather Tones"
+        )
+
+        val exactResp = com.example.media.VisualProductMatcher.classifyMatchesForTest(
+            query = magentaVec,
+            candidates = listOf(sareeProduct to magentaVec, jewelryProduct to orthogonalDarkVec)
+        )
+        assertEquals(com.example.media.VisualMatchTier.EXACT_MATCH, exactResp.tier)
+        assertEquals("Royal Jamdani Silk Saree", exactResp.matches.first().product.title)
+
+        val similarResp = com.example.media.VisualProductMatcher.classifyMatchesForTest(
+            query = magentaVec,
+            candidates = listOf(jewelryProduct to partialGoldVec)
+        )
+        assertEquals(com.example.media.VisualMatchTier.SIMILAR_MATCH, similarResp.tier)
+        assertEquals(1, similarResp.matches.size)
+
+        val noMatchResp = com.example.media.VisualProductMatcher.classifyMatchesForTest(
+            query = magentaVec,
+            candidates = emptyList()
+        )
+        assertEquals(com.example.media.VisualMatchTier.NO_MATCH, noMatchResp.tier)
+        assertTrue(noMatchResp.matches.isEmpty())
+    }
+
+    @Test
+    fun `media storage helper infers photo video audio kinds and formats size and duration`() {
+        assertEquals(
+            com.example.media.MediaKind.PHOTO,
+            com.example.media.MediaStorageHelper.inferMediaKind("image/jpeg", "photo.jpg")
+        )
+        assertEquals(
+            com.example.media.MediaKind.VIDEO,
+            com.example.media.MediaStorageHelper.inferMediaKind(null, "product_demo.mp4")
+        )
+        assertEquals(
+            com.example.media.MediaKind.AUDIO,
+            com.example.media.MediaStorageHelper.inferMediaKind("audio/mp4", "voice_note.m4a")
+        )
+        assertEquals(
+            null,
+            com.example.media.MediaStorageHelper.inferMediaKind("application/pdf", "invoice.pdf")
+        )
+        assertEquals("2.00 MB", com.example.media.MediaStorageHelper.formatFileSize(2L * 1024L * 1024L))
+        assertEquals("01:05", com.example.media.MediaStorageHelper.formatDuration(65_000L))
+    }
+
+    @Test
+    fun `settings media upload options default enabled and uploaded media starts unpublished`() {
+        val defaults = com.example.data.local.UserSettingsState()
+        assertTrue(defaults.mediaCameraEnabled)
+        assertTrue(defaults.mediaGalleryEnabled)
+        assertTrue(defaults.mediaFileManagerEnabled)
+        assertTrue(defaults.mediaVideoRecordEnabled)
+        assertTrue(defaults.mediaAudioRecordEnabled)
+
+        val draftMedia = com.example.data.local.MediaAssetEntity(
+            mediaType = "VIDEO",
+            fileName = "demo.mp4",
+            mimeType = "video/mp4",
+            localUri = "file:///tmp/demo.mp4",
+            fileSizeBytes = 1024L
+        )
+        assertFalse(draftMedia.isPublicPublished)
+        assertTrue(draftMedia.copy(isPublicPublished = true).isPublicPublished)
+    }
 }
+

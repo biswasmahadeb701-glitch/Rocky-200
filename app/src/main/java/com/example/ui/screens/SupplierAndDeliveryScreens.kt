@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.local.ProductEntity
 import com.example.data.local.SupplierProfileEntity
+import com.example.media.MediaKind
+import com.example.ui.components.MediaUploadStudioCard
 import com.example.ui.components.rememberMediaPickerController
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
@@ -44,6 +46,7 @@ fun SupplierScreen(
     val scope = rememberCoroutineScope()
     val supplierProfile by viewModel.supplierProfile.collectAsStateWithLifecycle()
     val products by viewModel.allProducts.collectAsStateWithLifecycle()
+    val mediaAssets by viewModel.mediaAssets.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     var tabIdx by remember { mutableIntStateOf(0) }
@@ -76,6 +79,7 @@ fun SupplierScreen(
     var prodIntl by remember { mutableStateOf(true) }
     var prodLiveSale by remember { mutableStateOf(true) }
     var prodPhotoUri by remember { mutableStateOf<String?>(null) }
+    var showPublishConfirmDialog by remember { mutableStateOf(false) }
 
     val categories = listOf("Sarees & Ethnic", "Jewelry & Accessories", "Festive Specials", "International Export")
 
@@ -148,6 +152,26 @@ fun SupplierScreen(
                                 }
                             }
 
+                            val stagedForProduct = remember(mediaAssets) {
+                                mediaAssets.filter { it.productId == null }
+                            }
+                            MediaUploadStudioCard(
+                                assets = stagedForProduct,
+                                onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
+                                onStageRecordedAudio = { viewModel.stageRecordedAudio(it) },
+                                onUploadAll = { viewModel.uploadAllQueuedMedia() },
+                                onCancelUpload = { viewModel.cancelMediaUpload(it) },
+                                onRetryUpload = { viewModel.retryMediaUpload(it) },
+                                onReplaceAsset = { id, newUri -> viewModel.replaceMediaAsset(id, newUri) },
+                                onDeleteAsset = { viewModel.deleteMediaAsset(it) },
+                                onShowMessage = { viewModel.emitToast(it) },
+                                cameraEnabled = settings.mediaCameraEnabled,
+                                galleryEnabled = settings.mediaGalleryEnabled,
+                                fileManagerEnabled = settings.mediaFileManagerEnabled,
+                                videoRecordEnabled = settings.mediaVideoRecordEnabled,
+                                audioRecordEnabled = settings.mediaAudioRecordEnabled
+                            )
+
                             OutlinedTextField(value = prodTitle, onValueChange = { prodTitle = it }, label = { Text("Product Title") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = prodDesc, onValueChange = { prodDesc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
 
@@ -195,46 +219,85 @@ fun SupplierScreen(
                                 Text("Publish Live Sale!", fontSize = 12.sp)
                             }
 
+                            if (showPublishConfirmDialog) {
+                                val mrp = prodOrigPrice.toDoubleOrNull() ?: 999.0
+                                val disc = (prodDiscount.toIntOrNull() ?: 0).coerceIn(0, 90)
+                                val sell = (mrp * (100 - disc) / 100.0).coerceAtLeast(1.0)
+                                val stock = prodStock.toIntOrNull() ?: 10
+                                val unattachedMedia = mediaAssets.filter { it.productId == null }
+                                AlertDialog(
+                                    onDismissRequest = { showPublishConfirmDialog = false },
+                                    icon = { Icon(Icons.Filled.Verified, contentDescription = null, tint = MagentaPrimary) },
+                                    title = { Text("Confirm Public Product Upload") },
+                                    text = {
+                                        Text(
+                                            "Publish \"${prodTitle.trim()}\" (₹${sell.roundToInt()}, ${unattachedMedia.size} attached media file(s)) so it becomes publicly visible across the app to all users?",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(
+                                            onClick = {
+                                                showPublishConfirmDialog = false
+                                                val resolvedCustomImage = prodPhotoUri ?: unattachedMedia
+                                                    .firstOrNull { it.mediaType == MediaKind.PHOTO.name }
+                                                    ?.localUri
+                                                viewModel.addOrUpdateProduct(
+                                                    product = ProductEntity(
+                                                        title = prodTitle.trim(),
+                                                        description = prodDesc.ifBlank { "Quality product by $businessName." },
+                                                        category = prodCategory,
+                                                        supplierName = businessName,
+                                                        supplierGstVerified = hasGst && gstin.isNotBlank(),
+                                                        basePriceInr = mrp,
+                                                        discountPercent = disc,
+                                                        sellingPriceInr = sell,
+                                                        stockQty = stock,
+                                                        outOfStockSinceMillis = if (stock == 0) System.currentTimeMillis() else null,
+                                                        isInternationalShipping = prodIntl,
+                                                        customImageUri = resolvedCustomImage,
+                                                        isLiveSalePinned = prodLiveSale,
+                                                        isPublicPublished = true
+                                                    ),
+                                                    attachMediaIds = unattachedMedia.map { it.id }
+                                                )
+                                                if (prodLiveSale && settings.upiSoundEnabled) {
+                                                    scope.launch {
+                                                        DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = settings.soundTone)
+                                                    }
+                                                }
+                                                prodTitle = ""
+                                                prodDesc = ""
+                                                prodPhotoUri = null
+                                                feedback = "Product confirmed & published publicly to live catalog!"
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                                            modifier = Modifier.testTag("confirm_publish_product_btn")
+                                        ) {
+                                            Text("Confirm & Publish Publicly", color = Color.White)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showPublishConfirmDialog = false }) { Text("Cancel") }
+                                    }
+                                )
+                            }
+
                             Button(
                                 onClick = {
-                                    if (prodTitle.isBlank()) return@Button
-                                    val mrp = prodOrigPrice.toDoubleOrNull() ?: 999.0
-                                    val disc = (prodDiscount.toIntOrNull() ?: 0).coerceIn(0, 90)
-                                    val sell = (mrp * (100 - disc) / 100.0).coerceAtLeast(1.0)
-                                    val stock = prodStock.toIntOrNull() ?: 10
-                                    viewModel.addOrUpdateProduct(
-                                        ProductEntity(
-                                            title = prodTitle.trim(),
-                                            description = prodDesc.ifBlank { "Quality product by $businessName." },
-                                            category = prodCategory,
-                                            supplierName = businessName,
-                                            supplierGstVerified = hasGst && gstin.isNotBlank(),
-                                            basePriceInr = mrp,
-                                            discountPercent = disc,
-                                            sellingPriceInr = sell,
-                                            stockQty = stock,
-                                            outOfStockSinceMillis = if (stock == 0) System.currentTimeMillis() else null,
-                                            isInternationalShipping = prodIntl,
-                                            customImageUri = prodPhotoUri,
-                                            isLiveSalePinned = prodLiveSale
-                                        )
-                                    )
-                                    if (prodLiveSale && settings.upiSoundEnabled) {
-                                        scope.launch {
-                                            DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = settings.soundTone)
-                                        }
+                                    if (prodTitle.isBlank()) {
+                                        viewModel.emitToast("Please enter a product title before publishing.")
+                                    } else {
+                                        showPublishConfirmDialog = true
                                     }
-                                    prodTitle = ""
-                                    prodDesc = ""
-                                    prodPhotoUri = null
-                                    feedback = "Product published to live catalog!"
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("publish_product_btn")
                             ) {
-                                Text("Publish Product", color = Color.White)
+                                Text("Publish Product Publicly", color = Color.White)
                             }
                         }
                     }

@@ -51,7 +51,7 @@ fun CartCheckoutScreen(
             when {
                 settings.onlinePaymentEnabled -> "UPI"
                 settings.codEnabled -> "COD"
-                else -> "PAY_LATER"
+                else -> ""
             }
         )
     }
@@ -123,14 +123,16 @@ fun CartCheckoutScreen(
                             Text("Total Payable", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Text("₹${total.toInt()}", style = MaterialTheme.typography.titleLarge, color = MagentaPrimary)
                         }
+                        val canPlaceOrder = address.isNotBlank() && paymentMethod.isNotBlank()
                         Button(
                             onClick = {
-                                if (address.isNotBlank()) {
+                                if (canPlaceOrder) {
                                     viewModel.saveDeliveryAddress(address)
                                     viewModel.placeOrder(address, shippingScope, paymentMethod)
                                     onOrderPlaced()
                                 }
                             },
+                            enabled = canPlaceOrder,
                             colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
                             modifier = Modifier
                                 .height(48.dp)
@@ -262,21 +264,15 @@ fun CartCheckoutScreen(
                                 PaymentOptionRow("UPI (GPay / PhonePe / Paytm)", paymentMethod == "UPI") {
                                     paymentMethod = "UPI"
                                 }
-                                PaymentOptionRow("Card / Net Banking", paymentMethod == "CARD_NETBANKING") {
-                                    paymentMethod = "CARD_NETBANKING"
-                                }
                             }
                             if (settings.codEnabled) {
                                 PaymentOptionRow("Cash on Delivery (COD)", paymentMethod == "COD") {
                                     paymentMethod = "COD"
                                 }
                             }
-                            PaymentOptionRow("Subhom Pay Later", paymentMethod == "PAY_LATER") {
-                                paymentMethod = "PAY_LATER"
-                            }
                             if (!settings.onlinePaymentEnabled && !settings.codEnabled) {
                                 Text(
-                                    "Online & COD are currently paused in Account Settings.",
+                                    "UPI & COD are currently paused in Account Settings.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = WarningAmber
                                 )

@@ -45,7 +45,10 @@ import com.example.data.local.FollowedShopEntity
 import com.example.data.local.ProductEntity
 import com.example.l10n.AppStrings
 import com.example.ui.components.BusinessLogoView
+import com.example.ui.components.CameraSearchResultsDialog
+import com.example.ui.components.MediaAssetPreviewStrip
 import com.example.ui.components.ProductGridCard
+import com.example.ui.components.rememberCameraSearchLauncher
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.SortOption
@@ -71,11 +74,28 @@ fun HomeScreen(
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val inStockOnly by viewModel.inStockOnly.collectAsStateWithLifecycle()
     val intlOnly by viewModel.internationalOnly.collectAsStateWithLifecycle()
+    val cameraSearchState by viewModel.cameraSearchState.collectAsStateWithLifecycle()
+    val publicMedia by viewModel.publicMediaAssets.collectAsStateWithLifecycle()
 
     val lang = settings.languageCode
     var showSortMenu by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
     var activeCampaignIndex by remember { mutableIntStateOf(0) }
+    val launchCameraSearch = rememberCameraSearchLauncher { imageUri ->
+        viewModel.searchProductsByImage(imageUri)
+    }
+
+    CameraSearchResultsDialog(
+        state = cameraSearchState,
+        onDismiss = { viewModel.clearCameraSearch() },
+        onRetryNewPhoto = { launchCameraSearch() },
+        onSelectProduct = { prodId ->
+            viewModel.clearCameraSearch()
+            products.find { it.id == prodId }?.let { viewModel.markViewed(it) }
+            onOpenProductDetail(prodId)
+        },
+        onToggleWishlist = { viewModel.toggleWishlist(it) }
+    )
 
     val campaigns = remember {
         listOf(
@@ -253,6 +273,16 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("voice_search_button")
                             ) {
                                 Icon(Icons.Outlined.Mic, contentDescription = "Voice Search", tint = MagentaPrimary)
+                            }
+                            IconButton(
+                                onClick = launchCameraSearch,
+                                modifier = Modifier.testTag("camera_search_button")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.PhotoCamera,
+                                    contentDescription = AppStrings.get(lang, "camera_search"),
+                                    tint = MagentaPrimary
+                                )
                             }
                         }
                     },
@@ -472,6 +502,26 @@ fun HomeScreen(
                             onClick = { viewModel.setInternationalOnly(!intlOnly) },
                             label = { Text("Global Ship", style = MaterialTheme.typography.labelMedium) }
                         )
+                    }
+                }
+            }
+
+            if (publicMedia.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                        border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_public_media_showcase")
+                    ) {
+                        Box(modifier = Modifier.padding(12.dp)) {
+                            MediaAssetPreviewStrip(
+                                assets = publicMedia,
+                                title = "Public Uploads & Product Media (${publicMedia.size})"
+                            )
+                        }
                     }
                 }
             }

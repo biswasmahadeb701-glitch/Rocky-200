@@ -38,6 +38,7 @@ import com.example.BuildConfig
 import com.example.data.repository.FinancialLedgerCalculator
 import com.example.l10n.AppStrings
 import com.example.ui.components.BusinessLogoView
+import com.example.ui.components.MediaUploadStudioCard
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
 import com.example.update.AppUpdateState
@@ -55,7 +56,8 @@ fun AccountScreen(
     onOpenSupplierOnboarding: () -> Unit,
     onOpenAccountSettings: () -> Unit,
     onOpenSocialLinks: () -> Unit = {},
-    onOpenFollowedShops: () -> Unit
+    onOpenFollowedShops: () -> Unit,
+    onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -461,27 +463,13 @@ fun AccountScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // 2 Large Shortcut Cards: Help Center & Refer & Earn
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AccountShortcutCard(
-                                icon = Icons.Outlined.HeadsetMic,
-                                label = AppStrings.get(lang, "help_center"),
-                                modifier = Modifier.weight(1f),
-                                onClick = { showHelpDialog = true }
-                            )
-                            AccountShortcutCard(
-                                icon = Icons.Outlined.CardGiftcard,
-                                label = AppStrings.get(lang, "refer_earn"),
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    DeviceActions.shareText(
-                                        context,
-                                        settings.businessName,
-                                        "Shop on ${settings.businessName}: https://${settings.businessWebsite}"
-                                    )
-                                }
-                            )
-                        }
+                        // Shortcut Card: Help Center
+                        AccountShortcutCard(
+                            icon = Icons.Outlined.HeadsetMic,
+                            label = AppStrings.get(lang, "help_center"),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { showHelpDialog = true }
+                        )
                     }
                 }
             }
@@ -489,14 +477,6 @@ fun AccountScreen(
             // Section: My Payments
             item { Spacer(modifier = Modifier.height(8.dp)) }
             item { SectionHeader(AppStrings.get(lang, "my_payments")) }
-            item {
-                AccountMenuRow(
-                    icon = Icons.Outlined.AccountBalanceWallet,
-                    title = AppStrings.get(lang, "pay_later"),
-                    badge = if (settings.payLaterActivated) "Active" else "Save ₹120",
-                    onClick = { viewModel.activatePayLater() }
-                )
-            }
             item {
                 AccountMenuRow(
                     icon = Icons.Outlined.AccountBalance,
@@ -580,9 +560,19 @@ fun AccountScreen(
             }
             item {
                 AccountMenuRow(
+                    icon = Icons.Outlined.CloudUpload,
+                    title = "Public Product & Media Upload",
+                    subtitle = "Camera, Gallery, File Manager, Video & Audio Publisher",
+                    badge = AppStrings.get(lang, "new_badge"),
+                    onClick = onOpenPublicUpload,
+                    testTag = "public_product_upload_row"
+                )
+            }
+            item {
+                AccountMenuRow(
                     icon = Icons.Outlined.ManageAccounts,
                     title = AppStrings.get(lang, "account_settings"),
-                    subtitle = "Profile, Branding, Logo/Icon, Payments & Notifications",
+                    subtitle = "Profile, Media Upload Settings, Logo/Icon & Notifications",
                     onClick = onOpenAccountSettings,
                     testTag = "account_settings_row"
                 )
@@ -637,7 +627,7 @@ fun AccountScreen(
                         .fillMaxWidth()
                         .padding(vertical = 24.dp)
                 ) {
-                    Text("Made with ❤️ for Bharat", style = MaterialTheme.typography.titleSmall, color = MagentaPrimary)
+                    Text("I ❤️ INDIA", style = MaterialTheme.typography.titleSmall, color = MagentaPrimary)
                     Text(
                         "${settings.businessName} • ${settings.businessWebsite}",
                         style = MaterialTheme.typography.bodySmall,
@@ -773,6 +763,7 @@ private fun AccountMenuRow(
 fun AccountSettingsScreen(
     viewModel: MainViewModel,
     focusSocialSection: Boolean = false,
+    onOpenPublicUpload: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -782,6 +773,7 @@ fun AccountSettingsScreen(
     val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
     val ledgerEntries by viewModel.ledgerEntries.collectAsStateWithLifecycle()
     val healthSnapshot by viewModel.healthSnapshot.collectAsStateWithLifecycle()
+    val mediaAssets by viewModel.mediaAssets.collectAsStateWithLifecycle()
 
     var bizName by remember(settings.businessName) { mutableStateOf(settings.businessName) }
     var bizPhone by remember(settings.businessPhone) { mutableStateOf(settings.businessPhone) }
@@ -986,7 +978,78 @@ fun AccountSettingsScreen(
                 }
             }
 
-            // 2. Business Logo & Custom App Icon Studio
+            // 3. Media Upload Options & Public Product Publisher (Camera, Gallery, File Manager, Video, Audio)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("settings_media_upload_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "MEDIA UPLOAD & PUBLIC PRODUCT OPTIONS",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MagentaPrimary
+                        )
+                        Text(
+                            "Enable and use Camera, Gallery, File Manager, Video Recording, and Audio Recording to capture or upload product media.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+
+                        SwitchRow("Camera (Product Photos)", settings.mediaCameraEnabled) {
+                            viewModel.setMediaOptionEnabled("camera", it)
+                        }
+                        SwitchRow("Gallery (Photos & Videos)", settings.mediaGalleryEnabled) {
+                            viewModel.setMediaOptionEnabled("gallery", it)
+                        }
+                        SwitchRow("File Manager (Images, Videos & Audio)", settings.mediaFileManagerEnabled) {
+                            viewModel.setMediaOptionEnabled("file_manager", it)
+                        }
+                        SwitchRow("Video Recording (With Audio)", settings.mediaVideoRecordEnabled) {
+                            viewModel.setMediaOptionEnabled("video_record", it)
+                        }
+                        SwitchRow("Audio Recording (Microphone)", settings.mediaAudioRecordEnabled) {
+                            viewModel.setMediaOptionEnabled("audio_record", it)
+                        }
+
+                        MediaUploadStudioCard(
+                            assets = mediaAssets.filter { it.productId == null },
+                            onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
+                            onStageRecordedAudio = { viewModel.stageRecordedAudio(it) },
+                            onUploadAll = { viewModel.uploadAllQueuedMedia() },
+                            onCancelUpload = { viewModel.cancelMediaUpload(it) },
+                            onRetryUpload = { viewModel.retryMediaUpload(it) },
+                            onReplaceAsset = { id, newUri -> viewModel.replaceMediaAsset(id, newUri) },
+                            onDeleteAsset = { viewModel.deleteMediaAsset(it) },
+                            onShowMessage = { viewModel.emitToast(it) },
+                            cameraEnabled = settings.mediaCameraEnabled,
+                            galleryEnabled = settings.mediaGalleryEnabled,
+                            fileManagerEnabled = settings.mediaFileManagerEnabled,
+                            videoRecordEnabled = settings.mediaVideoRecordEnabled,
+                            audioRecordEnabled = settings.mediaAudioRecordEnabled,
+                            onConfirmPublishPublicly = { ids -> viewModel.confirmPublishMediaPublicly(ids) }
+                        )
+
+                        Button(
+                            onClick = onOpenPublicUpload,
+                            colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_public_upload_btn")
+                        ) {
+                            Icon(Icons.Outlined.Storefront, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Upload & Publish New Public Product", color = Color.White)
+                        }
+                    }
+                }
+            }
+
+            // 4. Business Logo & Custom App Icon Studio
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
@@ -1056,7 +1119,7 @@ fun AccountSettingsScreen(
                         SwitchRow("Cash on Delivery (COD)", settings.codEnabled) {
                             viewModel.setPaymentToggles(it, settings.onlinePaymentEnabled)
                         }
-                        SwitchRow("Online Payment (UPI / Cards / NetBanking)", settings.onlinePaymentEnabled) {
+                        SwitchRow("UPI Payment (GPay / PhonePe / Paytm)", settings.onlinePaymentEnabled) {
                             viewModel.setPaymentToggles(settings.codEnabled, it)
                         }
                     }

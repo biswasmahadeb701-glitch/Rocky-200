@@ -22,7 +22,6 @@ data class UserSettingsState(
     val isLoggedIn: Boolean = true,
     val walletBalanceInr: Double = 0.0,
     val creditsBalanceInr: Double = 150.0,
-    val payLaterActivated: Boolean = false,
     val businessName: String = "Mahadeb Rajlakshi Biswas Subhom",
     val businessPhone: String = "9073858424",
     val businessEmail: String = "Biswasmhadeb701@gmail.com",
@@ -57,7 +56,12 @@ data class UserSettingsState(
     val xTwitterUrl: String = "",
     val youtubeUrl: String = "",
     val telegramUrl: String = "",
-    val accountDeleted: Boolean = false
+    val accountDeleted: Boolean = false,
+    val mediaCameraEnabled: Boolean = true,
+    val mediaGalleryEnabled: Boolean = true,
+    val mediaFileManagerEnabled: Boolean = true,
+    val mediaVideoRecordEnabled: Boolean = true,
+    val mediaAudioRecordEnabled: Boolean = true
 )
 
 class AppPreferences(private val context: Context) {
@@ -72,7 +76,6 @@ class AppPreferences(private val context: Context) {
         val LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val WALLET = doublePreferencesKey("wallet_balance")
         val CREDITS = doublePreferencesKey("credits_balance")
-        val PAY_LATER = booleanPreferencesKey("pay_later_activated")
         val BIZ_NAME = stringPreferencesKey("biz_name")
         val BIZ_PHONE = stringPreferencesKey("biz_phone")
         val BIZ_EMAIL = stringPreferencesKey("biz_email")
@@ -107,6 +110,11 @@ class AppPreferences(private val context: Context) {
         val YOUTUBE_URL = stringPreferencesKey("social_youtube_url")
         val TELEGRAM_URL = stringPreferencesKey("social_telegram_url")
         val ACCOUNT_DELETED = booleanPreferencesKey("account_deleted")
+        val MEDIA_CAMERA = booleanPreferencesKey("media_camera_enabled")
+        val MEDIA_GALLERY = booleanPreferencesKey("media_gallery_enabled")
+        val MEDIA_FILE_MANAGER = booleanPreferencesKey("media_file_manager_enabled")
+        val MEDIA_VIDEO_RECORD = booleanPreferencesKey("media_video_record_enabled")
+        val MEDIA_AUDIO_RECORD = booleanPreferencesKey("media_audio_record_enabled")
     }
 
     val settingsFlow: Flow<UserSettingsState> = context.dataStore.data.map { prefs ->
@@ -120,7 +128,6 @@ class AppPreferences(private val context: Context) {
             isLoggedIn = prefs[Keys.LOGGED_IN] ?: true,
             walletBalanceInr = prefs[Keys.WALLET] ?: 0.0,
             creditsBalanceInr = prefs[Keys.CREDITS] ?: 150.0,
-            payLaterActivated = prefs[Keys.PAY_LATER] ?: false,
             businessName = prefs[Keys.BIZ_NAME] ?: "Mahadeb Rajlakshi Biswas Subhom",
             businessPhone = prefs[Keys.BIZ_PHONE] ?: "9073858424",
             businessEmail = prefs[Keys.BIZ_EMAIL] ?: "Biswasmhadeb701@gmail.com",
@@ -154,7 +161,12 @@ class AppPreferences(private val context: Context) {
             xTwitterUrl = prefs[Keys.X_TWITTER_URL] ?: "",
             youtubeUrl = prefs[Keys.YOUTUBE_URL] ?: "",
             telegramUrl = prefs[Keys.TELEGRAM_URL] ?: "",
-            accountDeleted = prefs[Keys.ACCOUNT_DELETED] ?: false
+            accountDeleted = prefs[Keys.ACCOUNT_DELETED] ?: false,
+            mediaCameraEnabled = prefs[Keys.MEDIA_CAMERA] ?: true,
+            mediaGalleryEnabled = prefs[Keys.MEDIA_GALLERY] ?: true,
+            mediaFileManagerEnabled = prefs[Keys.MEDIA_FILE_MANAGER] ?: true,
+            mediaVideoRecordEnabled = prefs[Keys.MEDIA_VIDEO_RECORD] ?: true,
+            mediaAudioRecordEnabled = prefs[Keys.MEDIA_AUDIO_RECORD] ?: true
         )
     }
 
@@ -197,10 +209,6 @@ class AppPreferences(private val context: Context) {
     suspend fun setPaymentToggles(cod: Boolean, online: Boolean) = context.dataStore.edit {
         it[Keys.COD_ENABLED] = cod
         it[Keys.ONLINE_ENABLED] = online
-    }
-    suspend fun activatePayLater() = context.dataStore.edit {
-        it[Keys.PAY_LATER] = true
-        it[Keys.CREDITS] = (it[Keys.CREDITS] ?: 150.0) + 120.0
     }
     suspend fun updateBankUpi(holder: String, accLast4: String, ifsc: String, upiId: String) = context.dataStore.edit {
         it[Keys.BANK_HOLDER] = holder
@@ -261,6 +269,16 @@ class AppPreferences(private val context: Context) {
         it[Keys.TELEGRAM_URL] = telegram.trim()
     }
 
+    suspend fun updateMediaOptionToggle(keyName: String, enabled: Boolean) = context.dataStore.edit { prefs ->
+        when (keyName) {
+            "camera" -> prefs[Keys.MEDIA_CAMERA] = enabled
+            "gallery" -> prefs[Keys.MEDIA_GALLERY] = enabled
+            "file_manager" -> prefs[Keys.MEDIA_FILE_MANAGER] = enabled
+            "video_record" -> prefs[Keys.MEDIA_VIDEO_RECORD] = enabled
+            "audio_record" -> prefs[Keys.MEDIA_AUDIO_RECORD] = enabled
+        }
+    }
+
     suspend fun clearAllPersonalAccountData() = context.dataStore.edit {
         it[Keys.USER_NAME] = ""
         it[Keys.USER_PHONE] = ""
@@ -271,7 +289,6 @@ class AppPreferences(private val context: Context) {
         it[Keys.ACCOUNT_DELETED] = true
         it[Keys.WALLET] = 0.0
         it[Keys.CREDITS] = 0.0
-        it[Keys.PAY_LATER] = false
         it[Keys.BANK_HOLDER] = ""
         it[Keys.BANK_ACC] = ""
         it[Keys.BANK_IFSC] = ""

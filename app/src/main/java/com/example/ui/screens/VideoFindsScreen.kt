@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ProductEntity
+import com.example.ui.components.MediaAssetPreviewStrip
+import com.example.ui.components.MediaUploadStudioCard
 import com.example.ui.components.ProductVisual
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
@@ -44,6 +46,9 @@ fun VideoFindsScreen(
     val context = LocalContext.current
     val products by viewModel.allProducts.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val uploadedMedia by viewModel.mediaAssets.collectAsStateWithLifecycle()
+    val publicMedia by viewModel.publicMediaAssets.collectAsStateWithLifecycle()
+    var showMediaStudio by remember { mutableStateOf(false) }
 
     val videoItems = remember {
         listOf(
@@ -142,6 +147,66 @@ fun VideoFindsScreen(
                         SocialChannelChip("X") {
                             DeviceActions.openSocialLink(context, settings.xTwitterUrl, "https://x.com/")
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { showMediaStudio = !showMediaStudio },
+                        border = BorderStroke(1.dp, MagentaPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("video_finds_upload_media_btn")
+                    ) {
+                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = MagentaPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (showMediaStudio) "Hide Media Upload Studio" else "Upload Photo, Video & Audio",
+                            color = MagentaPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showMediaStudio) {
+            item {
+                MediaUploadStudioCard(
+                    assets = uploadedMedia,
+                    onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
+                    onStageRecordedAudio = { viewModel.stageRecordedAudio(it) },
+                    onUploadAll = { viewModel.uploadAllQueuedMedia() },
+                    onCancelUpload = { viewModel.cancelMediaUpload(it) },
+                    onRetryUpload = { viewModel.retryMediaUpload(it) },
+                    onReplaceAsset = { id, newUri -> viewModel.replaceMediaAsset(id, newUri) },
+                    onDeleteAsset = { viewModel.deleteMediaAsset(it) },
+                    onShowMessage = { viewModel.emitToast(it) },
+                    cameraEnabled = settings.mediaCameraEnabled,
+                    galleryEnabled = settings.mediaGalleryEnabled,
+                    fileManagerEnabled = settings.mediaFileManagerEnabled,
+                    videoRecordEnabled = settings.mediaVideoRecordEnabled,
+                    audioRecordEnabled = settings.mediaAudioRecordEnabled,
+                    onConfirmPublishPublicly = { ids -> viewModel.confirmPublishMediaPublicly(ids) }
+                )
+            }
+        }
+
+        if (publicMedia.isNotEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("public_media_showcase_card")
+                ) {
+                    Box(modifier = Modifier.padding(14.dp)) {
+                        MediaAssetPreviewStrip(
+                            assets = publicMedia,
+                            title = "Public Community Videos, Photos & Audio (${publicMedia.size})"
+                        )
                     }
                 }
             }

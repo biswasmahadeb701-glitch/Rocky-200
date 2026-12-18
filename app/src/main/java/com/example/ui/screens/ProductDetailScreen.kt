@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.l10n.AppStrings
+import com.example.ui.components.MediaAssetPreviewStrip
 import com.example.ui.components.ProductVisual
 import com.example.ui.components.rememberMediaPickerController
 import com.example.ui.theme.*
@@ -42,6 +43,7 @@ fun ProductDetailScreen(
 ) {
     val product by viewModel.observeProduct(productId).collectAsStateWithLifecycle(initialValue = null)
     val reviews by viewModel.observeReviews(productId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val productMedia by viewModel.observeProductMedia(productId).collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val lang = settings.languageCode
 
@@ -121,19 +123,6 @@ fun ProductDetailScreen(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { viewModel.addToCart(currentProduct, selectedVariant) },
-                        enabled = currentProduct.stockQty > 0,
-                        border = BorderStroke(1.dp, MagentaPrimary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("detail_add_to_cart")
-                    ) {
-                        Icon(Icons.Filled.ShoppingCart, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(AppStrings.get(lang, "add_to_cart"), color = MagentaPrimary)
-                    }
                     Button(
                         onClick = {
                             viewModel.addToCart(currentProduct, selectedVariant)
@@ -248,6 +237,10 @@ fun ProductDetailScreen(
 
                 Text("Product Description", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(currentProduct.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+
+                if (productMedia.isNotEmpty()) {
+                    MediaAssetPreviewStrip(assets = productMedia)
+                }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = CardBorder)
 

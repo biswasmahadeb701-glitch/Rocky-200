@@ -18,10 +18,13 @@ class SubhomRepository(
     val inquiries: Flow<List<InquiryMessageEntity>> = dao.observeInquiries()
     val ledgerEntries: Flow<List<WalletLedgerEntryEntity>> = dao.observeLedgerEntries()
     val updateHistory: Flow<List<AppUpdateRecordEntity>> = dao.observeUpdateHistory()
+    val mediaAssets: Flow<List<MediaAssetEntity>> = dao.observeAllMediaAssets()
+    val publicMediaAssets: Flow<List<MediaAssetEntity>> = dao.observePublicMediaAssets()
     val settings: Flow<UserSettingsState> = preferences.settingsFlow
 
     fun observeProduct(id: Long): Flow<ProductEntity?> = inventoryRepository.observeProduct(id)
     fun observeReviews(productId: Long): Flow<List<ReviewEntity>> = dao.observeReviewsForProduct(productId)
+    fun observeProductMedia(productId: Long): Flow<List<MediaAssetEntity>> = dao.observeMediaForProduct(productId)
 
     /**
      * Enforces the 2-day (48-hour) out-of-stock auto-removal rule.
@@ -114,7 +117,6 @@ class SubhomRepository(
         val summary = cart.joinToString(", ") { "${it.quantity}x ${it.productTitle} (${it.selectedVariant})" }
         val paymentStatus = when (paymentMethod) {
             "COD" -> "COD_PENDING"
-            "PAY_LATER" -> "PAY_LATER_APPROVED"
             else -> "VERIFIED_PAID"
         }
 
@@ -222,6 +224,16 @@ class SubhomRepository(
         return Result.success(refId)
     }
 
+    suspend fun insertMediaAsset(asset: MediaAssetEntity): Long = dao.insertMediaAsset(asset)
+    suspend fun updateMediaAsset(asset: MediaAssetEntity) = dao.updateMediaAsset(asset)
+    suspend fun deleteMediaAsset(id: Long) = dao.deleteMediaAssetById(id)
+    suspend fun linkMediaAssetsToProduct(ids: List<Long>, productId: Long) {
+        if (ids.isNotEmpty()) dao.linkMediaAssetsToProduct(ids, productId)
+    }
+    suspend fun publishMediaAssets(ids: List<Long>) {
+        if (ids.isNotEmpty()) dao.publishMediaAssets(ids)
+    }
+
     suspend fun deleteAllPersonalData() {
         dao.clearCart()
         dao.clearOrders()
@@ -231,6 +243,7 @@ class SubhomRepository(
         dao.clearInquiries()
         dao.clearWalletLedger()
         dao.clearUpdateHistory()
+        dao.clearMediaAssets()
         dao.resetProductActivity()
         dao.resetFollowedShops()
         preferences.clearAllPersonalAccountData()

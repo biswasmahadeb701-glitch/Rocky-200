@@ -9,15 +9,31 @@ import com.example.data.local.*
 import com.example.data.repository.FinancialLedgerCalculator
 import com.example.data.repository.InventoryRepository
 import com.example.data.repository.SubhomRepository
+import com.example.media.CopiedMediaInfo
+import com.example.media.MediaKind
+import com.example.media.MediaStorageHelper
+import com.example.media.UploadStatus
+import com.example.media.VisualProductMatcher
+import com.example.media.VisualSearchResponse
 import com.example.update.*
 import com.example.util.AppHealthMonitor
 import com.example.util.DeviceActions
 import com.example.util.HealthSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+sealed interface CameraSearchState {
+    data object Idle : CameraSearchState
+    data class Analyzing(val imageUri: Uri) : CameraSearchState
+    data class Results(val imageUri: Uri, val response: VisualSearchResponse) : CameraSearchState
+}
 
 enum class SortOption(val label: String) {
     NEWEST("Newest"),
@@ -66,6 +82,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val updateHistory: StateFlow<List<AppUpdateRecordEntity>> = repo.updateHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val mediaAssets: StateFlow<List<MediaAssetEntity>> = repo.mediaAssets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val publicMediaAssets: StateFlow<List<MediaAssetEntity>> = repo.publicMediaAssets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val uploadJobs = mutableMapOf<Long, Job>()
+
+    private val _cameraSearchState = MutableStateFlow<CameraSearchState>(CameraSearchState.Idle)
+    val cameraSearchState: StateFlow<CameraSearchState> = _cameraSearchState.asStateFlow()
 
     private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
@@ -121,10 +148,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val intl = values[5] as Boolean
 
         products.filter { p ->
-            (query.isEmpty() ||
-                p.title.contains(query, ignoreCase = true) ||
-                p.category.contains(query, ignoreCase = true) ||
-                p.supplierName.contains(query, ignoreCase = true)) &&
+            p.isPublicPublished &&
+                (query.isEmpty() ||
+                    p.title.contains(query, ignoreCase = true) ||
+                    p.category.contains(query, ignoreCase = true) ||
+                    p.supplierName.contains(query, ignoreCase = true)) &&
                 (category == "All" || p.category.equals(category, ignoreCase = true)) &&
                 (!inStock || p.stockQty > 0) &&
                 (!intl || p.isInternationalShipping)
@@ -226,7 +254,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 paymentMethod = paymentMethod,
                 sellerGstinOrEid = gstOrEid
             )
-            val isUpiOrOnline = paymentMethod == "UPI" || paymentMethod == "CARD_NETBANKING"
+            val isUpiOrOnline = paymentMethod == "UPI"
             if (isUpiOrOnline && currentSettings.upiSoundEnabled) {
                 DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = currentSettings.soundTone)
             } else if (paymentMethod == "COD" && currentSettings.codSoundEnabled) {
@@ -285,9 +313,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addOrUpdateProduct(product: ProductEntity) {
+    fun addOrUpdateProduct(product: ProductEntity, attachMediaIds: List<Long> = emptyList()) {
         viewModelScope.launch(safeExceptionHandler) {
-            repo.addOrUpdateProduct(product)
+            val savedId = repo.addOrUpdateProduct(product)
+            if (attachMediaIds.isNotEmpty()) {
+                repo.linkMediaAssetsToProduct(attachMediaIds, savedId)
+            }
             if (product.isLiveSalePinned && settings.value.liveSaleNotif) {
                 DeviceActions.showLocalNotification(
                     getApplication(),
@@ -296,6 +327,257 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             emitToast("Catalog updated: ${product.title}")
+        }
+    }
+
+    fun observeProductMedia(productId: Long): Flow<List<MediaAssetEntity>> =
+        repo.observeProductMedia(productId)
+
+    fun searchProductsByImage(uri: Uri) {
+        viewModelScope.launch(safeExceptionHandler) {
+            _cameraSearchState.value = CameraSearchState.Analyzing(uri)
+            val catalog = allProducts.value.filter { it.isPublicPublished }
+            val response = VisualProductMatcher.searchByImageUri(getApplication(), uri, catalog)
+            _cameraSearchState.value = CameraSearchState.Results(uri, response)
+        }
+    }
+
+    fun confirmPublishMediaPublicly(assetIds: List<Long>) {
+        if (assetIds.isEmpty()) return
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.publishMediaAssets(assetIds)
+            emitToast("${assetIds.size} media item(s) published publicly!")
+        }
+    }
+
+    fun setMediaOptionEnabled(keyName: String, enabled: Boolean) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.updateMediaOptionToggle(keyName, enabled)
+        }
+    }
+
+    fun clearCameraSearch() {
+        _cameraSearchState.value = CameraSearchState.Idle
+    }
+
+    fun stageMediaUris(
+        uris: List<Uri>,
+        forcedKind: MediaKind? = null,
+        productId: Long? = null,
+        autoUpload: Boolean = true
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(safeExceptionHandler) {
+            var addedCount = 0
+            for (uri in uris) {
+                val res = MediaStorageHelper.inspectAndCopyMedia(getApplication(), uri, forcedKind)
+                res.onSuccess { info ->
+                    val insertedId = repo.insertMediaAsset(
+                        MediaAssetEntity(
+                            productId = productId,
+                            mediaType = info.mediaKind.name,
+                            fileName = info.fileName,
+                            mimeType = info.mimeType,
+                            localUri = info.localUri,
+                            fileSizeBytes = info.fileSizeBytes,
+                            durationMs = info.durationMs,
+                            status = UploadStatus.QUEUED.name,
+                            progressPercent = 0
+                        )
+                    )
+                    addedCount++
+                    if (autoUpload) {
+                        startMediaUpload(insertedId)
+                    }
+                }.onFailure { err ->
+                    repo.insertMediaAsset(
+                        MediaAssetEntity(
+                            productId = productId,
+                            mediaType = (forcedKind ?: MediaKind.PHOTO).name,
+                            fileName = uri.lastPathSegment ?: "media_file",
+                            mimeType = "*/*",
+                            localUri = uri.toString(),
+                            fileSizeBytes = 0L,
+                            durationMs = 0L,
+                            status = UploadStatus.FAILED.name,
+                            progressPercent = 0,
+                            errorMessage = err.message ?: "Validation failed"
+                        )
+                    )
+                    emitToast(err.message ?: "Could not add selected media file")
+                }
+            }
+            if (addedCount > 0) {
+                emitToast("$addedCount media file(s) staged")
+            }
+        }
+    }
+
+    fun stageRecordedAudio(copied: CopiedMediaInfo, productId: Long? = null, autoUpload: Boolean = true) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val insertedId = repo.insertMediaAsset(
+                MediaAssetEntity(
+                    productId = productId,
+                    mediaType = copied.mediaKind.name,
+                    fileName = copied.fileName,
+                    mimeType = copied.mimeType,
+                    localUri = copied.localUri,
+                    fileSizeBytes = copied.fileSizeBytes,
+                    durationMs = copied.durationMs,
+                    status = UploadStatus.QUEUED.name,
+                    progressPercent = 0
+                )
+            )
+            if (autoUpload) {
+                startMediaUpload(insertedId)
+            }
+            emitToast("Audio recording added")
+        }
+    }
+
+    fun startMediaUpload(assetId: Long) {
+        if (uploadJobs[assetId]?.isActive == true) return
+        val job = viewModelScope.launch(safeExceptionHandler) {
+            try {
+                val asset = mediaAssets.value.find { it.id == assetId } ?: return@launch
+                if (asset.localUri.isBlank()) {
+                    repo.updateMediaAsset(
+                        asset.copy(
+                            status = UploadStatus.FAILED.name,
+                            progressPercent = 0,
+                            errorMessage = "Missing local media file."
+                        )
+                    )
+                    return@launch
+                }
+                repo.updateMediaAsset(
+                    asset.copy(
+                        status = UploadStatus.UPLOADING.name,
+                        progressPercent = 15,
+                        errorMessage = null
+                    )
+                )
+                val verified = withContext(Dispatchers.IO) {
+                    val parsed = Uri.parse(asset.localUri)
+                    if (parsed.scheme == "file") {
+                        val file = parsed.path?.let { File(it) }
+                        file != null && file.exists() && file.length() > 0L
+                    } else {
+                        true
+                    }
+                }
+                if (!verified) {
+                    repo.updateMediaAsset(
+                        asset.copy(
+                            status = UploadStatus.FAILED.name,
+                            progressPercent = 0,
+                            errorMessage = "Media file not accessible. Tap Retry or Replace."
+                        )
+                    )
+                    return@launch
+                }
+                for (pct in listOf(40, 75, 100)) {
+                    delay(140L)
+                    val latest = mediaAssets.value.find { it.id == assetId } ?: asset
+                    repo.updateMediaAsset(
+                        latest.copy(
+                            status = if (pct == 100) UploadStatus.UPLOADED.name else UploadStatus.UPLOADING.name,
+                            progressPercent = pct,
+                            errorMessage = null
+                        )
+                    )
+                }
+            } catch (_: CancellationException) {
+                val latest = mediaAssets.value.find { it.id == assetId }
+                if (latest != null && latest.status != UploadStatus.UPLOADED.name) {
+                    repo.updateMediaAsset(
+                        latest.copy(
+                            status = UploadStatus.CANCELLED.name,
+                            errorMessage = "Upload cancelled by user."
+                        )
+                    )
+                }
+            } finally {
+                uploadJobs.remove(assetId)
+            }
+        }
+        uploadJobs[assetId] = job
+    }
+
+    fun uploadAllQueuedMedia() {
+        val pending = mediaAssets.value.filter {
+            it.status == UploadStatus.QUEUED.name ||
+                it.status == UploadStatus.FAILED.name ||
+                it.status == UploadStatus.CANCELLED.name
+        }
+        if (pending.isEmpty()) {
+            emitToast("All staged media files are already uploaded")
+            return
+        }
+        pending.forEach { startMediaUpload(it.id) }
+    }
+
+    fun cancelMediaUpload(assetId: Long) {
+        uploadJobs[assetId]?.cancel()
+        uploadJobs.remove(assetId)
+        viewModelScope.launch(safeExceptionHandler) {
+            val latest = mediaAssets.value.find { it.id == assetId } ?: return@launch
+            repo.updateMediaAsset(
+                latest.copy(
+                    status = UploadStatus.CANCELLED.name,
+                    errorMessage = "Upload cancelled."
+                )
+            )
+        }
+    }
+
+    fun retryMediaUpload(assetId: Long) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val latest = mediaAssets.value.find { it.id == assetId } ?: return@launch
+            if (latest.fileSizeBytes <= 0L) {
+                emitToast("Original file is invalid; please Replace this item.")
+                return@launch
+            }
+            startMediaUpload(assetId)
+        }
+    }
+
+    fun replaceMediaAsset(assetId: Long, newUri: Uri) {
+        uploadJobs[assetId]?.cancel()
+        uploadJobs.remove(assetId)
+        viewModelScope.launch(safeExceptionHandler) {
+            val existing = mediaAssets.value.find { it.id == assetId } ?: return@launch
+            val res = MediaStorageHelper.inspectAndCopyMedia(getApplication(), newUri)
+            res.onSuccess { info ->
+                MediaStorageHelper.deleteLocalMediaFile(existing.localUri)
+                repo.updateMediaAsset(
+                    existing.copy(
+                        mediaType = info.mediaKind.name,
+                        fileName = info.fileName,
+                        mimeType = info.mimeType,
+                        localUri = info.localUri,
+                        fileSizeBytes = info.fileSizeBytes,
+                        durationMs = info.durationMs,
+                        status = UploadStatus.QUEUED.name,
+                        progressPercent = 0,
+                        errorMessage = null
+                    )
+                )
+                startMediaUpload(assetId)
+                emitToast("Replaced ${existing.fileName}")
+            }.onFailure { err ->
+                emitToast(err.message ?: "Failed to replace media file")
+            }
+        }
+    }
+
+    fun deleteMediaAsset(asset: MediaAssetEntity) {
+        uploadJobs[asset.id]?.cancel()
+        uploadJobs.remove(asset.id)
+        viewModelScope.launch(safeExceptionHandler) {
+            MediaStorageHelper.deleteLocalMediaFile(asset.localUri)
+            repo.deleteMediaAsset(asset.id)
+            emitToast("Removed ${asset.fileName}")
         }
     }
 
@@ -443,13 +725,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeExceptionHandler) {
             prefs.setPaymentToggles(cod, online)
             emitToast("Payment settings updated")
-        }
-    }
-
-    fun activatePayLater() {
-        viewModelScope.launch(safeExceptionHandler) {
-            prefs.activatePayLater()
-            emitToast("Subhom Pay Later activated! ₹120 credit added.")
         }
     }
 

@@ -30,6 +30,7 @@ data class ProductEntity(
     val viewedAtMillis: Long? = null,
     val variantsCsv: String = "Free Size,Magenta/Gold",
     val isLiveSalePinned: Boolean = false,
+    val isPublicPublished: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -55,7 +56,7 @@ data class OrderEntity(
     val subtotalInr: Double,
     val gstAmountInr: Double,
     val totalAmountInr: Double,
-    val paymentMethod: String, // "UPI", "CARD_NETBANKING", "COD", "PAY_LATER"
+    val paymentMethod: String, // "UPI", "COD"
     val paymentStatus: String, // "VERIFIED_PAID", "COD_PENDING", "REFUNDED"
     val orderStatus: String,   // "Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Return Requested"
     val shippingAddress: String,
@@ -159,4 +160,21 @@ data class AppUpdateRecordEntity(
     val releaseNotes: String,
     val status: String, // "DETECTED", "VERIFIED", "INSTALL_LAUNCHED", "REJECTED", "UP_TO_DATE"
     val checkedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "media_assets")
+data class MediaAssetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val productId: Long? = null,
+    val mediaType: String, // "PHOTO", "VIDEO", "AUDIO"
+    val fileName: String,
+    val mimeType: String,
+    val localUri: String,
+    val fileSizeBytes: Long,
+    val durationMs: Long = 0L,
+    val status: String = "UPLOADED", // "QUEUED", "UPLOADING", "UPLOADED", "FAILED", "CANCELLED"
+    val progressPercent: Int = 100,
+    val errorMessage: String? = null,
+    val isPublicPublished: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
