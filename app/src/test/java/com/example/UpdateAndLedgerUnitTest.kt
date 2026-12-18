@@ -306,5 +306,152 @@ class UpdateAndLedgerUnitTest {
             )
         )
     }
+
+    @Test
+    fun `product listing validator computes discount price and blocks invalid inputs`() {
+        assertEquals("Product Listing", com.example.l10n.AppStrings.get("en", "product_listing"))
+        assertEquals("Product Listing", com.example.l10n.AppStrings.get("bn", "product_listing"))
+
+        val valid = com.example.media.ProductListingValidator.validateForPublish(
+            name = "Banarasi Silk Saree",
+            category = "Sarees & Ethnic",
+            description = "Pure silk festive saree",
+            priceInput = "2000",
+            discountPriceInput = "1500",
+            stockInput = "12",
+            hasFailedUploads = false
+        ) as com.example.media.ProductListingValidation.Valid
+        assertEquals(2000.0, valid.pricing.basePriceInr, 0.01)
+        assertEquals(1500.0, valid.pricing.sellingPriceInr, 0.01)
+        assertEquals(25, valid.pricing.discountPercent)
+        assertEquals(12, valid.stockQty)
+
+        val badDiscount = com.example.media.ProductListingValidator.validateForPublish(
+            name = "Silk Saree",
+            category = "Sarees",
+            description = "",
+            priceInput = "1000",
+            discountPriceInput = "1200",
+            stockInput = "5",
+            hasFailedUploads = false
+        )
+        assertTrue(badDiscount is com.example.media.ProductListingValidation.Invalid)
+
+        val failedUpload = com.example.media.ProductListingValidator.validateForPublish(
+            name = "Silk Saree",
+            category = "Sarees",
+            description = "",
+            priceInput = "1000",
+            discountPriceInput = "",
+            stockInput = "5",
+            hasFailedUploads = true
+        )
+        assertTrue(failedUpload is com.example.media.ProductListingValidation.Invalid)
+    }
+
+    @Test
+    fun `resell calculator computes final resell price validates margin generates unique link and summarizes profit`() {
+        assertEquals("Resell", com.example.l10n.AppStrings.get("en", "resell"))
+        assertEquals("Resell Dashboard", com.example.l10n.AppStrings.get("en", "resell_dashboard"))
+
+        val breakdown = com.example.data.repository.ResellCalculator.calculateBreakdown(
+            originalPriceInr = 500.0,
+            profitMarginInr = 100.0
+        )
+        assertEquals(500.0, breakdown.originalPriceInr, 0.01)
+        assertEquals(100.0, breakdown.profitMarginInr, 0.01)
+        assertEquals(600.0, breakdown.finalResellPriceInr, 0.01)
+        assertEquals(100.0, breakdown.expectedProfitInr, 0.01)
+        assertEquals(20, breakdown.marginPercentOfOriginal)
+
+        assertTrue(
+            com.example.data.repository.ResellCalculator.validateMarginInput(500.0, "0")
+                is com.example.data.repository.MarginValidationResult.Invalid
+        )
+        assertTrue(
+            com.example.data.repository.ResellCalculator.validateMarginInput(500.0, "")
+                is com.example.data.repository.MarginValidationResult.Invalid
+        )
+
+        val code1 = com.example.data.repository.ResellCalculator.generateUniqueShareCode(1L, 1_700_000_000_100L)
+        val code2 = com.example.data.repository.ResellCalculator.generateUniqueShareCode(2L, 1_700_000_000_100L)
+        assertFalse(code1 == code2)
+        val link = com.example.data.repository.ResellCalculator.buildResellLink("mahadebrajlakshibiswassubhom.com", code1)
+        assertEquals("https://mahadebrajlakshibiswassubhom.com/resell/$code1", link)
+
+        val resellProducts = listOf(
+            com.example.data.local.ResellProductEntity(
+                id = 1L,
+                productId = 1L,
+                productTitle = "Jamdani Saree",
+                productCategory = "Sarees",
+                supplierName = "Biswas Heritage Looms",
+                originalPriceInr = 500.0,
+                profitMarginInr = 100.0,
+                finalResellPriceInr = 600.0,
+                shareCode = code1,
+                resellLink = link,
+                isPublished = true
+            ),
+            com.example.data.local.ResellProductEntity(
+                id = 2L,
+                productId = 2L,
+                productTitle = "Filigree Necklace",
+                productCategory = "Jewelry",
+                supplierName = "Rajlakshi Studio",
+                originalPriceInr = 999.0,
+                profitMarginInr = 150.0,
+                finalResellPriceInr = 1149.0,
+                shareCode = code2,
+                resellLink = "https://mahadebrajlakshibiswassubhom.com/resell/$code2",
+                isPublished = false
+            )
+        )
+        val resellOrders = listOf(
+            com.example.data.local.ResellOrderEntity(
+                id = 1L,
+                resellProductId = 1L,
+                productId = 1L,
+                orderNumber = "MRBS-100001",
+                productTitle = "Jamdani Saree",
+                quantity = 2,
+                originalUnitPriceInr = 500.0,
+                profitMarginInr = 100.0,
+                finalResellUnitPriceInr = 600.0,
+                totalProfitInr = 200.0,
+                paymentMethod = "UPI",
+                orderStatus = "Delivered",
+                profitStatus = "CREDITED"
+            ),
+            com.example.data.local.ResellOrderEntity(
+                id = 2L,
+                resellProductId = 1L,
+                productId = 1L,
+                orderNumber = "MRBS-100002",
+                productTitle = "Jamdani Saree",
+                quantity = 1,
+                originalUnitPriceInr = 500.0,
+                profitMarginInr = 100.0,
+                finalResellUnitPriceInr = 600.0,
+                totalProfitInr = 100.0,
+                paymentMethod = "COD",
+                orderStatus = "Confirmed",
+                profitStatus = "PENDING"
+            )
+        )
+        val summary = com.example.data.repository.ResellCalculator.computeDashboardSummary(
+            resellProducts = resellProducts,
+            resellOrders = resellOrders,
+            walletBalanceInr = 200.0
+        )
+        assertEquals(1, summary.totalResellProducts)
+        assertEquals(2, summary.totalOrders)
+        assertEquals(1, summary.pendingOrders)
+        assertEquals(1, summary.completedOrders)
+        assertEquals(200.0, summary.totalEarnedProfitInr, 0.01)
+        assertEquals(200.0, summary.availableProfitBalanceInr, 0.01)
+        assertEquals(100.0, summary.pendingProfitInr, 0.01)
+    }
 }
+
 

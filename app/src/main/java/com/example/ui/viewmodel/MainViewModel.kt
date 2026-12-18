@@ -8,6 +8,8 @@ import com.example.BuildConfig
 import com.example.data.local.*
 import com.example.data.repository.FinancialLedgerCalculator
 import com.example.data.repository.InventoryRepository
+import com.example.data.repository.ResellCalculator
+import com.example.data.repository.ResellDashboardSummary
 import com.example.data.repository.SubhomRepository
 import com.example.media.CopiedMediaInfo
 import com.example.media.MediaKind
@@ -56,6 +58,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allProducts: StateFlow<List<ProductEntity>> = repo.products
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val draftProducts: StateFlow<List<ProductEntity>> = allProducts
+        .map { list -> list.filter { !it.isPublicPublished } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val lowStockProducts: StateFlow<List<ProductEntity>> = repo.lowStockProducts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -88,6 +94,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val publicMediaAssets: StateFlow<List<MediaAssetEntity>> = repo.publicMediaAssets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val resellProducts: StateFlow<List<ResellProductEntity>> = repo.resellProducts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val resellOrders: StateFlow<List<ResellOrderEntity>> = repo.resellOrders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val resellDashboardSummary: StateFlow<ResellDashboardSummary> = combine(
+        resellProducts,
+        resellOrders,
+        settings
+    ) { products, ordersList, currentSettings ->
+        ResellCalculator.computeDashboardSummary(
+            resellProducts = products,
+            resellOrders = ordersList,
+            walletBalanceInr = currentSettings.walletBalanceInr
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        ResellDashboardSummary(0, 0, 0, 0, 0.0, 0.0, 0.0)
+    )
 
     private val uploadJobs = mutableMapOf<Long, Job>()
 
@@ -192,7 +220,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setInternationalOnly(enabled: Boolean) { _internationalOnly.value = enabled }
 
     fun observeProduct(id: Long): Flow<ProductEntity?> = repo.observeProduct(id)
+    fun observeResellProduct(productId: Long): Flow<ResellProductEntity?> = repo.observeResellProduct(productId)
     fun observeReviews(productId: Long): Flow<List<ReviewEntity>> = repo.observeReviews(productId)
+
+    fun saveResellProduct(
+        product: ProductEntity,
+        profitMarginInr: Double,
+        onSaved: (ResellProductEntity) -> Unit = {}
+    ) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val saved = repo.saveOrUpdateResellProduct(
+                product = product,
+                profitMarginInr = profitMarginInr,
+                businessWebsite = settings.value.businessWebsite
+            )
+            emitToast("Resell price ₹${saved.finalResellPriceInr.toInt()} published (+₹${saved.profitMarginInr.toInt()} margin)")
+            onSaved(saved)
+        }
+    }
+
+    fun updateResellMargin(resellProduct: ResellProductEntity, newMarginInr: Double) {
+        viewModelScope.launch(safeExceptionHandler) {
+            val updated = repo.updateResellMargin(resellProduct, newMarginInr)
+            emitToast("Margin updated: ₹${updated.profitMarginInr.toInt()} • Final Price ₹${updated.finalResellPriceInr.toInt()}")
+        }
+    }
+
+    fun toggleResellPublished(resellProduct: ResellProductEntity) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.toggleResellPublished(resellProduct)
+            emitToast(if (!resellProduct.isPublished) "Resell listing active" else "Resell listing paused")
+        }
+    }
+
+    fun addResellItemToCart(product: ProductEntity, resellProduct: ResellProductEntity, variant: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.addResellProductToCart(product, resellProduct, variant)
+            emitToast("Added resold item at ₹${resellProduct.finalResellPriceInr.toInt()} to Cart")
+        }
+    }
+
+    fun placeCustomerResellOrder(
+        resellProduct: ResellProductEntity,
+        variant: String,
+        quantity: Int,
+        address: String,
+        shippingScope: String,
+        paymentMethod: String
+    ) {
+        val product = allProducts.value.find { it.id == resellProduct.productId } ?: return
+        if (product.stockQty < quantity) {
+            emitToast("Only ${product.stockQty} unit(s) available in stock")
+            return
+        }
+        val currentSettings = settings.value
+        val supplier = supplierProfile.value
+        val gstOrEid = when {
+            supplier?.hasGst == true && supplier.gstin.isNotBlank() -> supplier.gstin
+            supplier?.enrolmentId?.isNotBlank() == true -> "EID: ${supplier.enrolmentId}"
+            else -> "19AABCM1234F1Z5"
+        }
+        viewModelScope.launch(safeExceptionHandler) {
+            val order = repo.placeCustomerResellOrder(
+                resellProduct = resellProduct,
+                product = product,
+                allProducts = allProducts.value,
+                variant = variant,
+                quantity = quantity,
+                address = address,
+                shippingScope = shippingScope,
+                paymentMethod = paymentMethod,
+                sellerGstinOrEid = gstOrEid
+            )
+            val earnedProfit = ResellCalculator.round2(resellProduct.profitMarginInr * quantity)
+            if (paymentMethod == "UPI" && currentSettings.upiSoundEnabled) {
+                DeviceActions.playVerifiedPaymentChime(isUpi = true, tonePreset = currentSettings.soundTone)
+            } else if (paymentMethod == "COD" && currentSettings.codSoundEnabled) {
+                DeviceActions.playVerifiedPaymentChime(isUpi = false, tonePreset = currentSettings.soundTone)
+            }
+            val profitNote = if (paymentMethod == "UPI") {
+                "₹${earnedProfit.toInt()} profit credited to your Resell Balance!"
+            } else {
+                "₹${earnedProfit.toInt()} profit will credit upon COD delivery."
+            }
+            if (currentSettings.orderConfirmNotif) {
+                DeviceActions.showLocalNotification(
+                    getApplication(),
+                    "Resell Order ${order.orderNumber}",
+                    "${quantity}x ${product.title} • $profitNote"
+                )
+            }
+            emitToast("Resell order ${order.orderNumber} placed! $profitNote")
+        }
+    }
+
+    fun advanceResellOrderStatus(resellOrder: ResellOrderEntity, nextStatus: String) {
+        viewModelScope.launch(safeExceptionHandler) {
+            repo.advanceResellOrderStatus(resellOrder, nextStatus)
+            if (nextStatus == "Delivered" && resellOrder.profitStatus == "PENDING") {
+                emitToast("Delivered! ₹${resellOrder.totalProfitInr.toInt()} profit credited to your Available Profit Balance.")
+            } else {
+                emitToast("Resell order updated to $nextStatus")
+            }
+        }
+    }
 
     fun toggleWishlist(product: ProductEntity) {
         viewModelScope.launch(safeExceptionHandler) {
@@ -317,16 +448,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeExceptionHandler) {
             val savedId = repo.addOrUpdateProduct(product)
             if (attachMediaIds.isNotEmpty()) {
-                repo.linkMediaAssetsToProduct(attachMediaIds, savedId)
+                repo.linkMediaAssetsToProduct(
+                    ids = attachMediaIds,
+                    productId = savedId,
+                    isPublicPublished = product.isPublicPublished
+                )
             }
-            if (product.isLiveSalePinned && settings.value.liveSaleNotif) {
+            if (product.isPublicPublished && product.isLiveSalePinned && settings.value.liveSaleNotif) {
                 DeviceActions.showLocalNotification(
                     getApplication(),
                     "LIVE SALE • ${product.title}",
                     "Now at ₹${product.sellingPriceInr.toInt()} (${product.discountPercent}% OFF)"
                 )
             }
-            emitToast("Catalog updated: ${product.title}")
+            emitToast(
+                if (product.isPublicPublished) "Published: ${product.title}"
+                else "Draft saved: ${product.title}"
+            )
         }
     }
 
@@ -994,9 +1132,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun withdrawFromWallet(amount: Double) {
         val currentSettings = settings.value
+        val normalizedAcc = currentSettings.bankAccountLast4.takeUnless { it == "8424" }.orEmpty()
         val destination = when {
             currentSettings.savedUpiId.isNotBlank() -> currentSettings.savedUpiId
-            currentSettings.bankAccountLast4.isNotBlank() -> "A/C ••••${currentSettings.bankAccountLast4}"
+            normalizedAcc.isNotBlank() -> "A/C $normalizedAcc"
             else -> ""
         }
         if (destination.isBlank()) {

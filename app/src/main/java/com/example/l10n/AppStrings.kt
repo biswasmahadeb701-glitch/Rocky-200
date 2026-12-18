@@ -67,7 +67,10 @@ object AppStrings {
             "delete_account" to "Delete Account & Data",
             "withdraw" to "Withdraw",
             "social_media_platforms" to "Social Media & Video Platforms",
-            "camera_search" to "Camera Search"
+            "camera_search" to "Camera Search",
+            "product_listing" to "Product Listing",
+            "resell" to "Resell",
+            "resell_dashboard" to "Resell Dashboard"
         ),
         "bn" to mapOf(
             "nav_home" to "হোম",
@@ -115,7 +118,10 @@ object AppStrings {
             "delete_account" to "অ্যাকাউন্ট ও ডেটা মুছুন",
             "withdraw" to "Withdraw",
             "social_media_platforms" to "সোশ্যাল মিডিয়া ও ভিডিও প্ল্যাটফর্ম",
-            "camera_search" to "ক্যামেরা সার্চ"
+            "camera_search" to "ক্যামেরা সার্চ",
+            "product_listing" to "Product Listing",
+            "resell" to "Resell",
+            "resell_dashboard" to "Resell Dashboard"
         ),
         "hi" to mapOf(
             "nav_home" to "होम",
@@ -155,7 +161,10 @@ object AppStrings {
             "delete_account" to "अकाउंट और डेटा हटाएं",
             "withdraw" to "Withdraw",
             "social_media_platforms" to "सोशल मीडिया और वीडियो प्लेटफॉर्म",
-            "camera_search" to "कैमरा सर्च"
+            "camera_search" to "कैमरा सर्च",
+            "product_listing" to "Product Listing",
+            "resell" to "Resell",
+            "resell_dashboard" to "Resell Dashboard"
         ),
         "te" to mapOf(
             "nav_home" to "హోమ్", "nav_categories" to "కేటగిరీలు", "nav_mall" to "మాల్",

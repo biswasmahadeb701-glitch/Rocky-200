@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +40,8 @@ fun ProductDetailScreen(
     productId: Long,
     viewModel: MainViewModel,
     onBack: () -> Unit,
-    onBuyNowNavigateCart: () -> Unit
+    onBuyNowNavigateCart: () -> Unit,
+    onResellClick: (Long) -> Unit = {}
 ) {
     val product by viewModel.observeProduct(productId).collectAsStateWithLifecycle(initialValue = null)
     val reviews by viewModel.observeReviews(productId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -123,21 +125,53 @@ fun ProductDetailScreen(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    OutlinedButton(
+                        onClick = { onResellClick(currentProduct.id) },
+                        enabled = currentProduct.stockQty > 0,
+                        border = BorderStroke(
+                            1.5.dp,
+                            if (currentProduct.stockQty > 0) MagentaPrimary else CardBorder
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MagentaPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("detail_resell_button")
+                    ) {
+                        Icon(
+                            Icons.Outlined.Sell,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            AppStrings.get(lang, "resell"),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
                     Button(
                         onClick = {
                             viewModel.addToCart(currentProduct, selectedVariant)
                             onBuyNowNavigateCart()
                         },
                         enabled = currentProduct.stockQty > 0,
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("detail_buy_now")
                     ) {
                         Text(
                             if (currentProduct.stockQty > 0) AppStrings.get(lang, "buy_now") else AppStrings.get(lang, "out_of_stock"),
-                            color = Color.White
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -237,6 +271,41 @@ fun ProductDetailScreen(
 
                 Text("Product Description", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(currentProduct.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+
+                if (currentProduct.specifications.isNotBlank()) {
+                    Text("Specifications", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Surface(
+                        color = BackgroundSoft,
+                        border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            currentProduct.specifications,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (currentProduct.tagsCsv.isNotBlank()) {
+                    val tags = currentProduct.tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    if (tags.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            tags.forEach { tag ->
+                                Surface(color = MagentaLightContainer, shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        "#$tag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MagentaPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (productMedia.isNotEmpty()) {
                     MediaAssetPreviewStrip(assets = productMedia)

@@ -23,9 +23,11 @@ import kotlinx.coroutines.sync.withLock
         InquiryMessageEntity::class,
         WalletLedgerEntryEntity::class,
         AppUpdateRecordEntity::class,
-        MediaAssetEntity::class
+        MediaAssetEntity::class,
+        ResellProductEntity::class,
+        ResellOrderEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 abstract class SubhomDatabase : RoomDatabase() {
@@ -115,6 +117,72 @@ abstract class SubhomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN specifications TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE products ADD COLUMN tagsCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `resell_products` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `productTitle` TEXT NOT NULL,
+                        `productCategory` TEXT NOT NULL,
+                        `supplierName` TEXT NOT NULL,
+                        `originalPriceInr` REAL NOT NULL,
+                        `profitMarginInr` REAL NOT NULL,
+                        `finalResellPriceInr` REAL NOT NULL,
+                        `drawableKey` TEXT NOT NULL,
+                        `customImageUri` TEXT,
+                        `gstRatePercent` INTEGER NOT NULL,
+                        `shareCode` TEXT NOT NULL,
+                        `resellLink` TEXT NOT NULL,
+                        `isPublished` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_resell_products_productId` ON `resell_products` (`productId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_resell_products_shareCode` ON `resell_products` (`shareCode`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `resell_orders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `resellProductId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `orderNumber` TEXT NOT NULL,
+                        `productTitle` TEXT NOT NULL,
+                        `selectedVariant` TEXT NOT NULL,
+                        `quantity` INTEGER NOT NULL,
+                        `originalUnitPriceInr` REAL NOT NULL,
+                        `profitMarginInr` REAL NOT NULL,
+                        `finalResellUnitPriceInr` REAL NOT NULL,
+                        `totalProfitInr` REAL NOT NULL,
+                        `paymentMethod` TEXT NOT NULL,
+                        `orderStatus` TEXT NOT NULL,
+                        `profitStatus` TEXT NOT NULL,
+                        `customerAddress` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `settledAtMillis` INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_resell_orders_orderNumber` ON `resell_orders` (`orderNumber`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SubhomDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -122,7 +190,14 @@ abstract class SubhomDatabase : RoomDatabase() {
                     SubhomDatabase::class.java,
                     "subhom_bazaar_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .addCallback(SeedCallback())
                     .build()
                 INSTANCE = instance

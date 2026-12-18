@@ -59,7 +59,9 @@ fun AccountScreen(
     onOpenSocialLinks: () -> Unit = {},
     onOpenLogoStudio: () -> Unit = {},
     onOpenFollowedShops: () -> Unit,
-    onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding
+    onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding,
+    onOpenProductListing: () -> Unit = {},
+    onOpenResellDashboard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -142,18 +144,50 @@ fun AccountScreen(
 
     if (showBankDialog) {
         var holder by remember { mutableStateOf(settings.bankHolderName) }
-        var acc by remember { mutableStateOf(settings.bankAccountLast4) }
+        var acc by remember {
+            mutableStateOf(if (settings.bankAccountLast4 == "8424") "" else settings.bankAccountLast4)
+        }
         var ifsc by remember { mutableStateOf(settings.bankIfsc) }
         var upi by remember { mutableStateOf(settings.savedUpiId) }
         AlertDialog(
+            containerColor = SurfaceWhite,
             onDismissRequest = { showBankDialog = false },
             title = { Text("Bank & UPI Details") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = holder, onValueChange = { holder = it }, label = { Text("Account Holder") })
-                    OutlinedTextField(value = acc, onValueChange = { acc = it }, label = { Text("Account Last 4 Digits") })
-                    OutlinedTextField(value = ifsc, onValueChange = { ifsc = it }, label = { Text("IFSC Code") })
-                    OutlinedTextField(value = upi, onValueChange = { upi = it }, label = { Text("UPI ID") })
+                    OutlinedTextField(
+                        value = holder,
+                        onValueChange = { holder = it },
+                        label = { Text("1. Bank Holder Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = acc,
+                        onValueChange = { acc = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Account Number") },
+                        placeholder = { Text("Enter Account Number") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp)
+                    )
+                    OutlinedTextField(
+                        value = ifsc,
+                        onValueChange = { ifsc = it },
+                        label = { Text("IFSC Code") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp)
+                    )
+                    OutlinedTextField(
+                        value = upi,
+                        onValueChange = { upi = it },
+                        label = { Text("2. UPI ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -263,10 +297,11 @@ fun AccountScreen(
 
     if (showWithdrawDialog) {
         val availableBalance = settings.walletBalanceInr
-        val hasDestination = settings.savedUpiId.isNotBlank() || settings.bankAccountLast4.isNotBlank()
+        val normalizedAcc = settings.bankAccountLast4.takeUnless { it == "8424" }.orEmpty()
+        val hasDestination = settings.savedUpiId.isNotBlank() || normalizedAcc.isNotBlank()
         val destinationLabel = when {
             settings.savedUpiId.isNotBlank() -> settings.savedUpiId
-            settings.bankAccountLast4.isNotBlank() -> "A/C ••••${settings.bankAccountLast4}"
+            normalizedAcc.isNotBlank() -> "A/C $normalizedAcc"
             else -> "Not configured"
         }
         var amountInput by remember {
@@ -480,10 +515,14 @@ fun AccountScreen(
             item { Spacer(modifier = Modifier.height(8.dp)) }
             item { SectionHeader(AppStrings.get(lang, "my_payments")) }
             item {
+                val accDisplay = settings.bankAccountLast4
+                    .takeUnless { it.isBlank() || it == "8424" }
+                    ?.let { " • A/C $it" }
+                    .orEmpty()
                 AccountMenuRow(
                     icon = Icons.Outlined.AccountBalance,
                     title = AppStrings.get(lang, "bank_upi"),
-                    subtitle = "${settings.savedUpiId} • A/C ••••${settings.bankAccountLast4}",
+                    subtitle = "${settings.savedUpiId}$accDisplay",
                     onClick = { showBankDialog = true }
                 )
             }
@@ -568,6 +607,24 @@ fun AccountScreen(
                     badge = AppStrings.get(lang, "new_badge"),
                     onClick = onOpenPublicUpload,
                     testTag = "public_product_upload_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.PostAdd,
+                    title = AppStrings.get(lang, "product_listing"),
+                    subtitle = "Upload photos & videos, enter details & publish",
+                    onClick = onOpenProductListing,
+                    testTag = "product_listing_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.Sell,
+                    title = AppStrings.get(lang, "resell_dashboard"),
+                    subtitle = "Resell products, share links, orders & profit balance",
+                    onClick = onOpenResellDashboard,
+                    testTag = "resell_dashboard_row"
                 )
             }
             item {

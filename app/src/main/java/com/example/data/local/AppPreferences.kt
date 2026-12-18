@@ -45,7 +45,7 @@ data class UserSettingsState(
     val telegramXNotif: Boolean = false,
     val soundTone: String = "CHIME", // CHIME, BELL, CLASSIC
     val bankHolderName: String = "Mahadeb Rajlakshi Biswas Subhom",
-    val bankAccountLast4: String = "8424",
+    val bankAccountLast4: String = "",
     val bankIfsc: String = "SBIN0001234",
     val savedUpiId: String = "9073858424@upi",
     val updateFeedUrl: String = AppUpdateVerifier.DEFAULT_VERSION_JSON_URL,
@@ -154,7 +154,7 @@ class AppPreferences(private val context: Context) {
             telegramXNotif = prefs[Keys.TG_X_NOTIF] ?: false,
             soundTone = prefs[Keys.SOUND_TONE] ?: "CHIME",
             bankHolderName = prefs[Keys.BANK_HOLDER] ?: "Mahadeb Rajlakshi Biswas Subhom",
-            bankAccountLast4 = prefs[Keys.BANK_ACC] ?: "8424",
+            bankAccountLast4 = prefs[Keys.BANK_ACC] ?: "",
             bankIfsc = prefs[Keys.BANK_IFSC] ?: "SBIN0001234",
             savedUpiId = prefs[Keys.UPI_ID] ?: "9073858424@upi",
             updateFeedUrl = prefs[Keys.UPDATE_FEED_URL] ?: AppUpdateVerifier.DEFAULT_VERSION_JSON_URL,

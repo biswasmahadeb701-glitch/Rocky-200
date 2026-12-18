@@ -20,9 +20,13 @@ class SubhomRepository(
     val updateHistory: Flow<List<AppUpdateRecordEntity>> = dao.observeUpdateHistory()
     val mediaAssets: Flow<List<MediaAssetEntity>> = dao.observeAllMediaAssets()
     val publicMediaAssets: Flow<List<MediaAssetEntity>> = dao.observePublicMediaAssets()
+    val resellProducts: Flow<List<ResellProductEntity>> = dao.observeResellProducts()
+    val resellOrders: Flow<List<ResellOrderEntity>> = dao.observeResellOrders()
     val settings: Flow<UserSettingsState> = preferences.settingsFlow
 
     fun observeProduct(id: Long): Flow<ProductEntity?> = inventoryRepository.observeProduct(id)
+    fun observeResellProduct(productId: Long): Flow<ResellProductEntity?> =
+        dao.observeResellProductByProductId(productId)
     fun observeReviews(productId: Long): Flow<List<ReviewEntity>> = dao.observeReviewsForProduct(productId)
     fun observeProductMedia(productId: Long): Flow<List<MediaAssetEntity>> = dao.observeMediaForProduct(productId)
 
@@ -96,19 +100,130 @@ class SubhomRepository(
 
     suspend fun removeCartItem(id: Long) = dao.deleteCartItem(id)
 
+    suspend fun saveOrUpdateResellProduct(
+        product: ProductEntity,
+        profitMarginInr: Double,
+        businessWebsite: String
+    ): ResellProductEntity {
+        val now = System.currentTimeMillis()
+        val breakdown = ResellCalculator.calculateBreakdown(product.sellingPriceInr, profitMarginInr)
+        val existing = dao.getResellProductByProductId(product.id)
+        return if (existing != null) {
+            val updated = existing.copy(
+                productTitle = product.title,
+                productCategory = product.category,
+                supplierName = product.supplierName,
+                originalPriceInr = breakdown.originalPriceInr,
+                profitMarginInr = breakdown.profitMarginInr,
+                finalResellPriceInr = breakdown.finalResellPriceInr,
+                drawableKey = product.drawableKey,
+                customImageUri = product.customImageUri,
+                gstRatePercent = product.gstRatePercent,
+                isPublished = true,
+                updatedAtMillis = now
+            )
+            dao.updateResellProduct(updated)
+            updated
+        } else {
+            val code = ResellCalculator.generateUniqueShareCode(product.id, now)
+            val link = ResellCalculator.buildResellLink(businessWebsite, code)
+            val created = ResellProductEntity(
+                productId = product.id,
+                productTitle = product.title,
+                productCategory = product.category,
+                supplierName = product.supplierName,
+                originalPriceInr = breakdown.originalPriceInr,
+                profitMarginInr = breakdown.profitMarginInr,
+                finalResellPriceInr = breakdown.finalResellPriceInr,
+                drawableKey = product.drawableKey,
+                customImageUri = product.customImageUri,
+                gstRatePercent = product.gstRatePercent,
+                shareCode = code,
+                resellLink = link,
+                isPublished = true,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+            val insertedId = dao.insertResellProduct(created)
+            created.copy(id = insertedId)
+        }
+    }
+
+    suspend fun updateResellMargin(
+        resellProduct: ResellProductEntity,
+        newMarginInr: Double
+    ): ResellProductEntity {
+        val breakdown = ResellCalculator.calculateBreakdown(resellProduct.originalPriceInr, newMarginInr)
+        val updated = resellProduct.copy(
+            profitMarginInr = breakdown.profitMarginInr,
+            finalResellPriceInr = breakdown.finalResellPriceInr,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        dao.updateResellProduct(updated)
+        return updated
+    }
+
+    suspend fun toggleResellPublished(resellProduct: ResellProductEntity) {
+        dao.updateResellProduct(
+            resellProduct.copy(
+                isPublished = !resellProduct.isPublished,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteResellProduct(id: Long) {
+        dao.deleteResellProductById(id)
+    }
+
+    suspend fun addResellProductToCart(
+        product: ProductEntity,
+        resellProduct: ResellProductEntity,
+        variant: String
+    ) {
+        val existing = dao.findCartItem(product.id, variant)
+        if (existing != null) {
+            dao.updateCartItem(
+                existing.copy(
+                    quantity = existing.quantity + 1,
+                    unitPriceInr = product.sellingPriceInr,
+                    resellerMarginInr = resellProduct.profitMarginInr
+                )
+            )
+        } else {
+            dao.insertCartItem(
+                CartItemEntity(
+                    productId = product.id,
+                    productTitle = product.title,
+                    unitPriceInr = product.sellingPriceInr,
+                    resellerMarginInr = resellProduct.profitMarginInr,
+                    selectedVariant = variant,
+                    quantity = 1,
+                    drawableKey = product.drawableKey,
+                    customImageUri = product.customImageUri,
+                    gstRatePercent = product.gstRatePercent
+                )
+            )
+        }
+    }
+
     suspend fun placeOrder(
         cart: List<CartItemEntity>,
         allProducts: List<ProductEntity>,
         address: String,
         shippingScope: String,
         paymentMethod: String,
-        sellerGstinOrEid: String
+        sellerGstinOrEid: String,
+        clearCartAfterOrder: Boolean = true
     ): OrderEntity {
-        val subtotal = cart.sumOf { it.unitPriceInr * it.quantity }
+        val subtotal = cart.sumOf { (it.unitPriceInr + it.resellerMarginInr) * it.quantity }
         val gstAmount = cart.sumOf {
             val lineTotal = it.unitPriceInr * it.quantity
             (lineTotal * it.gstRatePercent) / (100.0 + it.gstRatePercent)
         }
+        val resellerMarginTotal = ResellCalculator.round2(
+            cart.sumOf { it.resellerMarginInr * it.quantity }
+        )
         val shippingFee = if (shippingScope.startsWith("International")) 450.0 else 0.0
         val total = subtotal + shippingFee
         val now = System.currentTimeMillis()
@@ -140,14 +255,126 @@ class SubhomRepository(
         // Decrement product stock & stamp out-of-stock timestamp if stock hits 0
         inventoryRepository.decrementStockForOrder(cart, allProducts, now)
         // Record balanced double-entry accounting ledger entries (idempotent via unique key)
-        val journalEntries = FinancialLedgerCalculator.buildOrderJournalEntries(order, resellerMarginTotalInr = 0.0)
+        val journalEntries = FinancialLedgerCalculator.buildOrderJournalEntries(
+            order = order,
+            resellerMarginTotalInr = resellerMarginTotal
+        )
         dao.insertLedgerEntries(journalEntries)
-        dao.clearCart()
+
+        // Track resell orders and credit instant UPI profit (COD settles upon Delivery)
+        val isInstantPaid = paymentMethod == "UPI"
+        var instantProfitToCredit = 0.0
+        cart.filter { it.resellerMarginInr > 0.0 }.forEach { item ->
+            val linkedResell = dao.getResellProductByProductId(item.productId)
+            val totalProfit = ResellCalculator.round2(item.resellerMarginInr * item.quantity)
+            val unitFinal = ResellCalculator.round2(item.unitPriceInr + item.resellerMarginInr)
+            dao.insertResellOrder(
+                ResellOrderEntity(
+                    resellProductId = linkedResell?.id ?: 0L,
+                    productId = item.productId,
+                    orderNumber = orderNum,
+                    productTitle = item.productTitle,
+                    selectedVariant = item.selectedVariant,
+                    quantity = item.quantity,
+                    originalUnitPriceInr = item.unitPriceInr,
+                    profitMarginInr = item.resellerMarginInr,
+                    finalResellUnitPriceInr = unitFinal,
+                    totalProfitInr = totalProfit,
+                    paymentMethod = paymentMethod,
+                    orderStatus = "Confirmed",
+                    profitStatus = if (isInstantPaid) "CREDITED" else "PENDING",
+                    customerAddress = address,
+                    createdAtMillis = now,
+                    settledAtMillis = if (isInstantPaid) now else null
+                )
+            )
+            if (isInstantPaid) {
+                instantProfitToCredit += totalProfit
+            }
+        }
+        if (instantProfitToCredit > 0.0) {
+            preferences.addWalletCredit(ResellCalculator.round2(instantProfitToCredit))
+        }
+
+        if (clearCartAfterOrder) {
+            dao.clearCart()
+        }
         return order
+    }
+
+    suspend fun placeCustomerResellOrder(
+        resellProduct: ResellProductEntity,
+        product: ProductEntity,
+        allProducts: List<ProductEntity>,
+        variant: String,
+        quantity: Int,
+        address: String,
+        shippingScope: String,
+        paymentMethod: String,
+        sellerGstinOrEid: String
+    ): OrderEntity {
+        val safeQty = quantity.coerceAtLeast(1)
+        val syntheticItem = CartItemEntity(
+            productId = product.id,
+            productTitle = product.title,
+            unitPriceInr = product.sellingPriceInr,
+            resellerMarginInr = resellProduct.profitMarginInr,
+            selectedVariant = variant,
+            quantity = safeQty,
+            drawableKey = product.drawableKey,
+            customImageUri = product.customImageUri,
+            gstRatePercent = product.gstRatePercent
+        )
+        return placeOrder(
+            cart = listOf(syntheticItem),
+            allProducts = allProducts,
+            address = address,
+            shippingScope = shippingScope,
+            paymentMethod = paymentMethod,
+            sellerGstinOrEid = sellerGstinOrEid,
+            clearCartAfterOrder = false
+        )
     }
 
     suspend fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
         dao.updateOrder(order.copy(orderStatus = nextStatus))
+        val linkedResellOrders = dao.getResellOrdersByOrderNumber(order.orderNumber)
+        if (linkedResellOrders.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            var newlyCredited = 0.0
+            linkedResellOrders.forEach { ro ->
+                val shouldCredit = nextStatus == "Delivered" && ro.profitStatus == "PENDING"
+                if (shouldCredit) {
+                    newlyCredited += ro.totalProfitInr
+                }
+                dao.updateResellOrder(
+                    ro.copy(
+                        orderStatus = nextStatus,
+                        profitStatus = if (shouldCredit) "CREDITED" else ro.profitStatus,
+                        settledAtMillis = if (shouldCredit) now else ro.settledAtMillis
+                    )
+                )
+            }
+            if (newlyCredited > 0.0) {
+                preferences.addWalletCredit(ResellCalculator.round2(newlyCredited))
+            }
+        }
+    }
+
+    suspend fun advanceResellOrderStatus(resellOrder: ResellOrderEntity, nextStatus: String) {
+        val now = System.currentTimeMillis()
+        val shouldCredit = nextStatus == "Delivered" && resellOrder.profitStatus == "PENDING"
+        dao.updateOrderStatusByNumber(resellOrder.orderNumber, nextStatus)
+        dao.updateResellOrder(
+            resellOrder.copy(
+                orderStatus = nextStatus,
+                profitStatus = if (shouldCredit) "CREDITED" else resellOrder.profitStatus,
+                settledAtMillis = if (shouldCredit) now else resellOrder.settledAtMillis
+            )
+        )
+        if (shouldCredit) {
+            preferences.addWalletCredit(ResellCalculator.round2(resellOrder.totalProfitInr))
+        }
     }
 
     suspend fun assignDeliveryPartner(order: OrderEntity, partnerName: String) {
@@ -157,6 +384,9 @@ class SubhomRepository(
     suspend fun requestOrderReturn(order: OrderEntity) {
         dao.updateOrder(order.copy(orderStatus = "Return Requested", paymentStatus = "REFUND_INITIATED"))
         dao.insertLedgerEntries(FinancialLedgerCalculator.buildRefundReversalEntries(order))
+        dao.getResellOrdersByOrderNumber(order.orderNumber).forEach { ro ->
+            dao.updateResellOrder(ro.copy(orderStatus = "Return Requested", profitStatus = "CANCELLED"))
+        }
     }
 
     suspend fun recordUpdateAudit(record: AppUpdateRecordEntity) {
@@ -227,8 +457,14 @@ class SubhomRepository(
     suspend fun insertMediaAsset(asset: MediaAssetEntity): Long = dao.insertMediaAsset(asset)
     suspend fun updateMediaAsset(asset: MediaAssetEntity) = dao.updateMediaAsset(asset)
     suspend fun deleteMediaAsset(id: Long) = dao.deleteMediaAssetById(id)
-    suspend fun linkMediaAssetsToProduct(ids: List<Long>, productId: Long) {
-        if (ids.isNotEmpty()) dao.linkMediaAssetsToProduct(ids, productId)
+    suspend fun linkMediaAssetsToProduct(ids: List<Long>, productId: Long, isPublicPublished: Boolean = true) {
+        if (ids.isNotEmpty()) {
+            if (isPublicPublished) {
+                dao.linkMediaAssetsToProduct(ids, productId)
+            } else {
+                dao.linkDraftMediaToProduct(ids, productId)
+            }
+        }
     }
     suspend fun publishMediaAssets(ids: List<Long>) {
         if (ids.isNotEmpty()) dao.publishMediaAssets(ids)
@@ -244,6 +480,8 @@ class SubhomRepository(
         dao.clearWalletLedger()
         dao.clearUpdateHistory()
         dao.clearMediaAssets()
+        dao.clearResellProducts()
+        dao.clearResellOrders()
         dao.resetProductActivity()
         dao.resetFollowedShops()
         preferences.clearAllPersonalAccountData()

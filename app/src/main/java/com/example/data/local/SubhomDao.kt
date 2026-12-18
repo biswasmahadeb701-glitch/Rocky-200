@@ -70,6 +70,9 @@ interface SubhomDao {
     @Update
     suspend fun updateOrder(order: OrderEntity)
 
+    @Query("UPDATE orders SET orderStatus = :orderStatus WHERE orderNumber = :orderNumber")
+    suspend fun updateOrderStatusByNumber(orderNumber: String, orderStatus: String)
+
     // Reviews
     @Query("SELECT * FROM reviews WHERE productId = :productId ORDER BY createdAtMillis DESC")
     fun observeReviewsForProduct(productId: Long): Flow<List<ReviewEntity>>
@@ -169,6 +172,9 @@ interface SubhomDao {
     @Query("SELECT * FROM media_assets WHERE productId = :productId AND isPublicPublished = 1 ORDER BY createdAtMillis DESC, id DESC")
     fun observeMediaForProduct(productId: Long): Flow<List<MediaAssetEntity>>
 
+    @Query("SELECT * FROM media_assets WHERE productId = :productId ORDER BY createdAtMillis DESC, id DESC")
+    fun observeAllMediaForProduct(productId: Long): Flow<List<MediaAssetEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMediaAsset(asset: MediaAssetEntity): Long
 
@@ -181,9 +187,53 @@ interface SubhomDao {
     @Query("UPDATE media_assets SET productId = :productId, isPublicPublished = 1 WHERE id IN (:ids)")
     suspend fun linkMediaAssetsToProduct(ids: List<Long>, productId: Long)
 
+    @Query("UPDATE media_assets SET productId = :productId, isPublicPublished = 0 WHERE id IN (:ids)")
+    suspend fun linkDraftMediaToProduct(ids: List<Long>, productId: Long)
+
     @Query("UPDATE media_assets SET isPublicPublished = 1 WHERE id IN (:ids)")
     suspend fun publishMediaAssets(ids: List<Long>)
 
     @Query("DELETE FROM media_assets")
     suspend fun clearMediaAssets()
+
+    // Resell Products
+    @Query("SELECT * FROM resell_products ORDER BY updatedAtMillis DESC, id DESC")
+    fun observeResellProducts(): Flow<List<ResellProductEntity>>
+
+    @Query("SELECT * FROM resell_products WHERE productId = :productId LIMIT 1")
+    fun observeResellProductByProductId(productId: Long): Flow<ResellProductEntity?>
+
+    @Query("SELECT * FROM resell_products WHERE productId = :productId LIMIT 1")
+    suspend fun getResellProductByProductId(productId: Long): ResellProductEntity?
+
+    @Query("SELECT * FROM resell_products WHERE id = :id LIMIT 1")
+    suspend fun getResellProductById(id: Long): ResellProductEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertResellProduct(item: ResellProductEntity): Long
+
+    @Update
+    suspend fun updateResellProduct(item: ResellProductEntity)
+
+    @Query("DELETE FROM resell_products WHERE id = :id")
+    suspend fun deleteResellProductById(id: Long)
+
+    @Query("DELETE FROM resell_products")
+    suspend fun clearResellProducts()
+
+    // Resell Orders & Profit Tracking
+    @Query("SELECT * FROM resell_orders ORDER BY createdAtMillis DESC, id DESC")
+    fun observeResellOrders(): Flow<List<ResellOrderEntity>>
+
+    @Query("SELECT * FROM resell_orders WHERE orderNumber = :orderNumber")
+    suspend fun getResellOrdersByOrderNumber(orderNumber: String): List<ResellOrderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertResellOrder(order: ResellOrderEntity): Long
+
+    @Update
+    suspend fun updateResellOrder(order: ResellOrderEntity)
+
+    @Query("DELETE FROM resell_orders")
+    suspend fun clearResellOrders()
 }

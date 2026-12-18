@@ -58,7 +58,10 @@ sealed interface AppRoute {
         val focusLogoSection: Boolean = false
     ) : AppRoute
     data object Supplier : AppRoute
+    data object ProductListing : AppRoute
     data object DeliveryPartner : AppRoute
+    data class ResellProduct(val productId: Long) : AppRoute
+    data object ResellDashboard : AppRoute
 }
 
 enum class MainTab(val titleKey: String) {
@@ -311,7 +314,8 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         productId = currentRoute.productId,
                         viewModel = vm,
                         onBack = ::popRoute,
-                        onBuyNowNavigateCart = { pushRoute(AppRoute.Cart) }
+                        onBuyNowNavigateCart = { pushRoute(AppRoute.Cart) },
+                        onResellClick = { pid -> pushRoute(AppRoute.ResellProduct(pid)) }
                     )
                 }
 
@@ -362,7 +366,9 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                             backStack.add(AppRoute.MainTabs)
                             activeTab = MainTab.MALL
                         },
-                        onOpenPublicUpload = { pushRoute(AppRoute.Supplier) }
+                        onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
+                        onOpenProductListing = { pushRoute(AppRoute.ProductListing) },
+                        onOpenResellDashboard = { pushRoute(AppRoute.ResellDashboard) }
                     )
                 }
 
@@ -383,10 +389,42 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                     )
                 }
 
+                AppRoute.ProductListing -> {
+                    ProductListingScreen(
+                        viewModel = vm,
+                        onBack = ::popRoute,
+                        onViewCatalog = {
+                            backStack.clear()
+                            backStack.add(AppRoute.MainTabs)
+                            activeTab = MainTab.HOME
+                        }
+                    )
+                }
+
                 AppRoute.DeliveryPartner -> {
                     DeliveryPartnerScreen(
                         viewModel = vm,
                         onBack = ::popRoute
+                    )
+                }
+
+                is AppRoute.ResellProduct -> {
+                    ResellProductScreen(
+                        productId = currentRoute.productId,
+                        viewModel = vm,
+                        onBack = ::popRoute,
+                        onOpenDashboard = { pushRoute(AppRoute.ResellDashboard) },
+                        onNavigateCart = { pushRoute(AppRoute.Cart) }
+                    )
+                }
+
+                AppRoute.ResellDashboard -> {
+                    ResellDashboardScreen(
+                        viewModel = vm,
+                        onBack = ::popRoute,
+                        onOpenProductDetail = { pid -> pushRoute(AppRoute.ProductDetail(pid)) },
+                        onOpenResellProduct = { pid -> pushRoute(AppRoute.ResellProduct(pid)) },
+                        onOpenWithdrawAccount = { pushRoute(AppRoute.Account) }
                     )
                 }
             }

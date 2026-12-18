@@ -29,6 +29,8 @@ data class ProductEntity(
     val isViewed: Boolean = false,
     val viewedAtMillis: Long? = null,
     val variantsCsv: String = "Free Size,Magenta/Gold",
+    val specifications: String = "",
+    val tagsCsv: String = "",
     val isLiveSalePinned: Boolean = false,
     val isPublicPublished: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
@@ -178,3 +180,54 @@ data class MediaAssetEntity(
     val isPublicPublished: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "resell_products",
+    indices = [
+        androidx.room.Index(value = ["productId"], unique = true),
+        androidx.room.Index(value = ["shareCode"], unique = true)
+    ]
+)
+data class ResellProductEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val productId: Long,
+    val productTitle: String,
+    val productCategory: String,
+    val supplierName: String,
+    val originalPriceInr: Double,
+    val profitMarginInr: Double,
+    val finalResellPriceInr: Double,
+    val drawableKey: String = "saree",
+    val customImageUri: String? = null,
+    val gstRatePercent: Int = 12,
+    val shareCode: String,
+    val resellLink: String,
+    val isPublished: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "resell_orders",
+    indices = [androidx.room.Index(value = ["orderNumber"])]
+)
+data class ResellOrderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val resellProductId: Long,
+    val productId: Long,
+    val orderNumber: String,
+    val productTitle: String,
+    val selectedVariant: String = "Standard",
+    val quantity: Int = 1,
+    val originalUnitPriceInr: Double,
+    val profitMarginInr: Double,
+    val finalResellUnitPriceInr: Double,
+    val totalProfitInr: Double,
+    val paymentMethod: String, // "UPI" or "COD"
+    val orderStatus: String,   // "Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Return Requested"
+    val profitStatus: String,  // "PENDING", "CREDITED", "CANCELLED"
+    val customerAddress: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val settledAtMillis: Long? = null
+)
+
