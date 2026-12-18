@@ -61,7 +61,9 @@ data class UserSettingsState(
     val mediaGalleryEnabled: Boolean = true,
     val mediaFileManagerEnabled: Boolean = true,
     val mediaVideoRecordEnabled: Boolean = true,
-    val mediaAudioRecordEnabled: Boolean = true
+    val mediaAudioRecordEnabled: Boolean = true,
+    val permCameraRequested: Boolean = false,
+    val permMicRequested: Boolean = false
 )
 
 class AppPreferences(private val context: Context) {
@@ -115,6 +117,8 @@ class AppPreferences(private val context: Context) {
         val MEDIA_FILE_MANAGER = booleanPreferencesKey("media_file_manager_enabled")
         val MEDIA_VIDEO_RECORD = booleanPreferencesKey("media_video_record_enabled")
         val MEDIA_AUDIO_RECORD = booleanPreferencesKey("media_audio_record_enabled")
+        val PERM_CAM_REQUESTED = booleanPreferencesKey("perm_camera_requested")
+        val PERM_MIC_REQUESTED = booleanPreferencesKey("perm_mic_requested")
     }
 
     val settingsFlow: Flow<UserSettingsState> = context.dataStore.data.map { prefs ->
@@ -166,7 +170,9 @@ class AppPreferences(private val context: Context) {
             mediaGalleryEnabled = prefs[Keys.MEDIA_GALLERY] ?: true,
             mediaFileManagerEnabled = prefs[Keys.MEDIA_FILE_MANAGER] ?: true,
             mediaVideoRecordEnabled = prefs[Keys.MEDIA_VIDEO_RECORD] ?: true,
-            mediaAudioRecordEnabled = prefs[Keys.MEDIA_AUDIO_RECORD] ?: true
+            mediaAudioRecordEnabled = prefs[Keys.MEDIA_AUDIO_RECORD] ?: true,
+            permCameraRequested = prefs[Keys.PERM_CAM_REQUESTED] ?: false,
+            permMicRequested = prefs[Keys.PERM_MIC_REQUESTED] ?: false
         )
     }
 
@@ -277,6 +283,11 @@ class AppPreferences(private val context: Context) {
             "video_record" -> prefs[Keys.MEDIA_VIDEO_RECORD] = enabled
             "audio_record" -> prefs[Keys.MEDIA_AUDIO_RECORD] = enabled
         }
+    }
+
+    suspend fun markPermissionRequested(camera: Boolean = false, mic: Boolean = false) = context.dataStore.edit { prefs ->
+        if (camera) prefs[Keys.PERM_CAM_REQUESTED] = true
+        if (mic) prefs[Keys.PERM_MIC_REQUESTED] = true
     }
 
     suspend fun clearAllPersonalAccountData() = context.dataStore.edit {

@@ -356,6 +356,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markMediaPermissionRequested(camera: Boolean = false, mic: Boolean = false) {
+        viewModelScope.launch(safeExceptionHandler) {
+            prefs.markPermissionRequested(camera = camera, mic = mic)
+        }
+    }
+
     fun clearCameraSearch() {
         _cameraSearchState.value = CameraSearchState.Idle
     }

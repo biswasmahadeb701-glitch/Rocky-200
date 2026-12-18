@@ -36,6 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.data.local.MediaAssetEntity
 import com.example.media.CopiedMediaInfo
@@ -64,6 +65,7 @@ fun MediaUploadStudioCard(
     videoRecordEnabled: Boolean = true,
     audioRecordEnabled: Boolean = true,
     onConfirmPublishPublicly: ((List<Long>) -> Unit)? = null,
+    onMarkPermissionRequested: (camera: Boolean, mic: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -186,6 +188,7 @@ fun MediaUploadStudioCard(
             pendingCaptureUri = out
             takePhotoLauncher.launch(out)
         } else {
+            onMarkPermissionRequested(true, false)
             photoPermLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -198,6 +201,7 @@ fun MediaUploadStudioCard(
             pendingCaptureUri = out
             recordVideoLauncher.launch(out)
         } else {
+            onMarkPermissionRequested(true, true)
             videoPermLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
         }
     }
@@ -209,6 +213,7 @@ fun MediaUploadStudioCard(
                 .onSuccess { isRecordingAudio = true }
                 .onFailure { onShowMessage(it.message ?: "Unable to start microphone recording") }
         } else {
+            onMarkPermissionRequested(false, true)
             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -379,9 +384,9 @@ fun MediaUploadStudioCard(
                 OutlinedButton(
                     onClick = {
                         if (fileManagerEnabled) {
-                            fileManagerLauncher.launch(arrayOf("image/*", "video/*", "audio/*"))
+                            fileManagerLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/*"))
                         } else {
-                            onShowMessage("File Manager is turned off in Settings > Media Upload Options.")
+                            onShowMessage("File Manager is turned off in Settings > Media Access.")
                         }
                     },
                     enabled = fileManagerEnabled,
@@ -498,7 +503,7 @@ fun MediaUploadStudioCard(
                             onPreview = { previewAsset = asset },
                             onReplace = {
                                 replaceTargetId = asset.id
-                                replaceFileLauncher.launch(arrayOf("image/*", "video/*", "audio/*"))
+                                replaceFileLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/*"))
                             },
                             onCancel = { onCancelUpload(asset.id) },
                             onRetry = { onRetryUpload(asset.id) },
@@ -591,6 +596,9 @@ private fun MediaQueueRow(
                         }
                         MediaKind.VIDEO.name -> {
                             Icon(Icons.Outlined.PlayCircle, contentDescription = "Play video ${asset.fileName}", tint = MagentaPrimary, modifier = Modifier.size(30.dp))
+                        }
+                        MediaKind.DOCUMENT.name -> {
+                            Icon(Icons.Outlined.Description, contentDescription = "View document ${asset.fileName}", tint = MagentaPrimary, modifier = Modifier.size(30.dp))
                         }
                         else -> {
                             Icon(Icons.Outlined.GraphicEq, contentDescription = "Play audio ${asset.fileName}", tint = MagentaPrimary, modifier = Modifier.size(30.dp))
@@ -727,6 +735,9 @@ fun MediaAssetPreviewStrip(
                             MediaKind.VIDEO.name -> {
                                 Icon(Icons.Outlined.PlayCircle, contentDescription = "Play Video", tint = MagentaPrimary, modifier = Modifier.size(32.dp))
                             }
+                            MediaKind.DOCUMENT.name -> {
+                                Icon(Icons.Outlined.Description, contentDescription = "Open Document", tint = MagentaPrimary, modifier = Modifier.size(32.dp))
+                            }
                             else -> {
                                 Icon(Icons.Outlined.Audiotrack, contentDescription = "Play Audio", tint = MagentaPrimary, modifier = Modifier.size(32.dp))
                             }
@@ -819,6 +830,52 @@ fun MediaPreviewDialog(
                                 .height(260.dp)
                                 .clip(RoundedCornerShape(12.dp))
                         )
+                    }
+
+                    MediaKind.DOCUMENT.name -> {
+                        Surface(
+                            color = BackgroundSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(20.dp)
+                            ) {
+                                Icon(Icons.Outlined.Description, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(44.dp))
+                                Text(asset.fileName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "${asset.mimeType} • ${MediaStorageHelper.formatFileSize(asset.fileSizeBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            val file = Uri.parse(asset.localUri).path?.let { java.io.File(it) }
+                                            if (file != null && file.exists()) {
+                                                val contentUri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    file
+                                                )
+                                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(contentUri, asset.mimeType)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(intent)
+                                            }
+                                        } catch (_: Exception) {
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Open Document", color = MagentaPrimary)
+                                }
+                            }
+                        }
                     }
 
                     else -> {

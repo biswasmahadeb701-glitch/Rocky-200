@@ -29,6 +29,7 @@ import coil.compose.AsyncImage
 import com.example.data.local.ProductEntity
 import com.example.data.local.SupplierProfileEntity
 import com.example.media.MediaKind
+import com.example.ui.components.MediaAccessPermissionsCard
 import com.example.ui.components.MediaUploadStudioCard
 import com.example.ui.components.rememberMediaPickerController
 import com.example.ui.theme.*
@@ -80,6 +81,7 @@ fun SupplierScreen(
     var prodLiveSale by remember { mutableStateOf(true) }
     var prodPhotoUri by remember { mutableStateOf<String?>(null) }
     var showPublishConfirmDialog by remember { mutableStateOf(false) }
+    var showMediaAccessPanel by remember { mutableStateOf(false) }
 
     val categories = listOf("Sarees & Ethnic", "Jewelry & Accessories", "Festive Specials", "International Export")
 
@@ -155,6 +157,35 @@ fun SupplierScreen(
                             val stagedForProduct = remember(mediaAssets) {
                                 mediaAssets.filter { it.productId == null }
                             }
+                            OutlinedButton(
+                                onClick = { showMediaAccessPanel = !showMediaAccessPanel },
+                                border = BorderStroke(1.dp, MagentaPrimary.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("supplier_toggle_media_access_btn")
+                            ) {
+                                Text(
+                                    if (showMediaAccessPanel) "Hide Device Media Permissions (Camera, Video, Audio, Gallery, Files)"
+                                    else "Check Media Access & Permissions (Camera, Video, Audio, Gallery, Files)",
+                                    color = MagentaPrimary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (showMediaAccessPanel) {
+                                MediaAccessPermissionsCard(
+                                    permCameraRequested = settings.permCameraRequested,
+                                    permMicRequested = settings.permMicRequested,
+                                    stagedCount = stagedForProduct.size,
+                                    onMarkPermissionRequested = { cam, mic ->
+                                        viewModel.markMediaPermissionRequested(camera = cam, mic = mic)
+                                    },
+                                    onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
+                                    onStageRecordedAudio = { viewModel.stageRecordedAudio(it) },
+                                    onShowMessage = { viewModel.emitToast(it) },
+                                    onOpenProductUpload = null
+                                )
+                            }
                             MediaUploadStudioCard(
                                 assets = stagedForProduct,
                                 onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
@@ -169,7 +200,10 @@ fun SupplierScreen(
                                 galleryEnabled = settings.mediaGalleryEnabled,
                                 fileManagerEnabled = settings.mediaFileManagerEnabled,
                                 videoRecordEnabled = settings.mediaVideoRecordEnabled,
-                                audioRecordEnabled = settings.mediaAudioRecordEnabled
+                                audioRecordEnabled = settings.mediaAudioRecordEnabled,
+                                onMarkPermissionRequested = { cam, mic ->
+                                    viewModel.markMediaPermissionRequested(camera = cam, mic = mic)
+                                }
                             )
 
                             OutlinedTextField(value = prodTitle, onValueChange = { prodTitle = it }, label = { Text("Product Title") }, modifier = Modifier.fillMaxWidth())

@@ -16,7 +16,8 @@ import java.util.Locale
 enum class MediaKind(val label: String) {
     PHOTO("Photo"),
     VIDEO("Video"),
-    AUDIO("Audio")
+    AUDIO("Audio"),
+    DOCUMENT("Document")
 }
 
 enum class UploadStatus(val label: String) {
@@ -25,6 +26,22 @@ enum class UploadStatus(val label: String) {
     UPLOADED("Uploaded"),
     FAILED("Failed"),
     CANCELLED("Cancelled")
+}
+
+enum class PermissionAccessStatus(val label: String) {
+    ALLOWED("Allowed"),
+    DENIED("Denied"),
+    NOT_GRANTED("Not Granted")
+}
+
+fun resolvePermissionStatus(
+    granted: Boolean,
+    previouslyRequested: Boolean,
+    shouldShowRationale: Boolean
+): PermissionAccessStatus = when {
+    granted -> PermissionAccessStatus.ALLOWED
+    previouslyRequested || shouldShowRationale -> PermissionAccessStatus.DENIED
+    else -> PermissionAccessStatus.NOT_GRANTED
 }
 
 data class CopiedMediaInfo(
@@ -49,6 +66,10 @@ object MediaStorageHelper {
                 lowerName.endsWith(".mov") || lowerName.endsWith(".webm") || lowerName.endsWith(".3gp") -> MediaKind.VIDEO
             mime.startsWith("audio/") || lowerName.endsWith(".m4a") || lowerName.endsWith(".mp3") ||
                 lowerName.endsWith(".wav") || lowerName.endsWith(".aac") || lowerName.endsWith(".ogg") -> MediaKind.AUDIO
+            mime == "application/pdf" || mime.startsWith("text/") ||
+                mime.contains("wordprocessingml") || mime == "application/msword" ||
+                lowerName.endsWith(".pdf") || lowerName.endsWith(".txt") || lowerName.endsWith(".csv") ||
+                lowerName.endsWith(".doc") || lowerName.endsWith(".docx") -> MediaKind.DOCUMENT
             else -> null
         }
     }
@@ -128,12 +149,14 @@ object MediaStorageHelper {
                 MediaKind.PHOTO -> "jpg"
                 MediaKind.VIDEO -> "mp4"
                 MediaKind.AUDIO -> "m4a"
+                MediaKind.DOCUMENT -> "pdf"
             }
 
             val mimeType = rawMime ?: when (kind) {
                 MediaKind.PHOTO -> "image/jpeg"
                 MediaKind.VIDEO -> "video/mp4"
                 MediaKind.AUDIO -> "audio/mp4"
+                MediaKind.DOCUMENT -> "application/pdf"
             }
 
             val targetDir = File(context.filesDir, "media_uploads").apply { mkdirs() }

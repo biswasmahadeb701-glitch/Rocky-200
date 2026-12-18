@@ -238,8 +238,12 @@ class UpdateAndLedgerUnitTest {
             com.example.media.MediaStorageHelper.inferMediaKind("audio/mp4", "voice_note.m4a")
         )
         assertEquals(
-            null,
+            com.example.media.MediaKind.DOCUMENT,
             com.example.media.MediaStorageHelper.inferMediaKind("application/pdf", "invoice.pdf")
+        )
+        assertEquals(
+            null,
+            com.example.media.MediaStorageHelper.inferMediaKind("application/x-msdownload", "installer.exe")
         )
         assertEquals("2.00 MB", com.example.media.MediaStorageHelper.formatFileSize(2L * 1024L * 1024L))
         assertEquals("01:05", com.example.media.MediaStorageHelper.formatDuration(65_000L))
@@ -253,6 +257,8 @@ class UpdateAndLedgerUnitTest {
         assertTrue(defaults.mediaFileManagerEnabled)
         assertTrue(defaults.mediaVideoRecordEnabled)
         assertTrue(defaults.mediaAudioRecordEnabled)
+        assertFalse(defaults.permCameraRequested)
+        assertFalse(defaults.permMicRequested)
 
         val draftMedia = com.example.data.local.MediaAssetEntity(
             mediaType = "VIDEO",
@@ -263,6 +269,42 @@ class UpdateAndLedgerUnitTest {
         )
         assertFalse(draftMedia.isPublicPublished)
         assertTrue(draftMedia.copy(isPublicPublished = true).isPublicPublished)
+    }
+
+    @Test
+    fun `resolvePermissionStatus returns Allowed, Denied, and Not Granted accurately`() {
+        assertEquals(
+            com.example.media.PermissionAccessStatus.ALLOWED,
+            com.example.media.resolvePermissionStatus(
+                granted = true,
+                previouslyRequested = true,
+                shouldShowRationale = false
+            )
+        )
+        assertEquals(
+            com.example.media.PermissionAccessStatus.NOT_GRANTED,
+            com.example.media.resolvePermissionStatus(
+                granted = false,
+                previouslyRequested = false,
+                shouldShowRationale = false
+            )
+        )
+        assertEquals(
+            com.example.media.PermissionAccessStatus.DENIED,
+            com.example.media.resolvePermissionStatus(
+                granted = false,
+                previouslyRequested = true,
+                shouldShowRationale = false
+            )
+        )
+        assertEquals(
+            com.example.media.PermissionAccessStatus.DENIED,
+            com.example.media.resolvePermissionStatus(
+                granted = false,
+                previouslyRequested = false,
+                shouldShowRationale = true
+            )
+        )
     }
 }
 

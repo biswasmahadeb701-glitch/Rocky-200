@@ -53,7 +53,10 @@ sealed interface AppRoute {
     data class MyProducts(val initialTab: Int = 0) : AppRoute
     data object Cart : AppRoute
     data object Account : AppRoute
-    data class AccountSettings(val focusSocialSection: Boolean = false) : AppRoute
+    data class AccountSettings(
+        val focusSocialSection: Boolean = false,
+        val focusLogoSection: Boolean = false
+    ) : AppRoute
     data object Supplier : AppRoute
     data object DeliveryPartner : AppRoute
 }
@@ -353,6 +356,7 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                         onOpenSupplierOnboarding = { pushRoute(AppRoute.Supplier) },
                         onOpenAccountSettings = { pushRoute(AppRoute.AccountSettings(focusSocialSection = false)) },
                         onOpenSocialLinks = { pushRoute(AppRoute.AccountSettings(focusSocialSection = true)) },
+                        onOpenLogoStudio = { pushRoute(AppRoute.AccountSettings(focusLogoSection = true)) },
                         onOpenFollowedShops = {
                             backStack.clear()
                             backStack.add(AppRoute.MainTabs)
@@ -366,6 +370,7 @@ fun SubhomBazaarRoot(vm: MainViewModel = viewModel()) {
                     AccountSettingsScreen(
                         viewModel = vm,
                         focusSocialSection = currentRoute.focusSocialSection,
+                        focusLogoSection = currentRoute.focusLogoSection,
                         onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
                         onBack = ::popRoute
                     )

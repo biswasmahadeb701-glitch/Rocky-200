@@ -38,6 +38,7 @@ import com.example.BuildConfig
 import com.example.data.repository.FinancialLedgerCalculator
 import com.example.l10n.AppStrings
 import com.example.ui.components.BusinessLogoView
+import com.example.ui.components.MediaAccessPermissionsCard
 import com.example.ui.components.MediaUploadStudioCard
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
@@ -56,6 +57,7 @@ fun AccountScreen(
     onOpenSupplierOnboarding: () -> Unit,
     onOpenAccountSettings: () -> Unit,
     onOpenSocialLinks: () -> Unit = {},
+    onOpenLogoStudio: () -> Unit = {},
     onOpenFollowedShops: () -> Unit,
     onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding
 ) {
@@ -572,9 +574,18 @@ fun AccountScreen(
                 AccountMenuRow(
                     icon = Icons.Outlined.ManageAccounts,
                     title = AppStrings.get(lang, "account_settings"),
-                    subtitle = "Profile, Media Upload Settings, Logo/Icon & Notifications",
+                    subtitle = "Media Access (Camera, Video, Audio, Gallery, Files) & App Settings",
                     onClick = onOpenAccountSettings,
                     testTag = "account_settings_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Change Brand Logo & App Icon",
+                    subtitle = "Update app logo anytime from Camera, Gallery or File Manager",
+                    onClick = onOpenLogoStudio,
+                    testTag = "change_brand_logo_row"
                 )
             }
             item {
@@ -758,11 +769,12 @@ private fun AccountMenuRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountSettingsScreen(
     viewModel: MainViewModel,
     focusSocialSection: Boolean = false,
+    focusLogoSection: Boolean = false,
     onOpenPublicUpload: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -790,9 +802,48 @@ fun AccountSettingsScreen(
     var showNotifPermDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
+    var pendingCamLogoUri by remember { mutableStateOf<Uri?>(null) }
+
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) pendingLogoUri = uri }
+    ) { uri ->
+        if (uri != null) {
+            pendingLogoUri = uri
+            viewModel.updateBusinessLogo(uri, selectedShape)
+        }
+    }
+
+    val logoFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingLogoUri = uri
+            viewModel.updateBusinessLogo(uri, selectedShape)
+        }
+    }
+
+    val logoCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val uri = pendingCamLogoUri
+        pendingCamLogoUri = null
+        if (ok && uri != null) {
+            pendingLogoUri = uri
+            viewModel.updateBusinessLogo(uri, selectedShape)
+        }
+    }
+
+    val logoCamPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val out = DeviceActions.createCameraOutputUri(context)
+            pendingCamLogoUri = out
+            logoCameraLauncher.launch(out)
+        } else {
+            viewModel.emitToast("Camera permission denied. Enable Camera or pick from Gallery / File.")
+        }
+    }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -826,9 +877,10 @@ fun AccountSettingsScreen(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(focusSocialSection) {
-        if (focusSocialSection) {
-            listState.animateScrollToItem(1)
+    LaunchedEffect(focusSocialSection, focusLogoSection) {
+        when {
+            focusLogoSection -> listState.animateScrollToItem(4)
+            focusSocialSection -> listState.animateScrollToItem(2)
         }
     }
 
@@ -854,6 +906,22 @@ fun AccountSettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // 0. Dedicated Upper-Left Media Access & Permissions (Camera, Video, Audio, Gallery, Files)
+            item {
+                MediaAccessPermissionsCard(
+                    permCameraRequested = settings.permCameraRequested,
+                    permMicRequested = settings.permMicRequested,
+                    stagedCount = mediaAssets.count { it.productId == null },
+                    onMarkPermissionRequested = { cam, mic ->
+                        viewModel.markMediaPermissionRequested(camera = cam, mic = mic)
+                    },
+                    onStageUris = { uris, forced -> viewModel.stageMediaUris(uris, forced) },
+                    onStageRecordedAudio = { viewModel.stageRecordedAudio(it) },
+                    onShowMessage = { viewModel.emitToast(it) },
+                    onOpenProductUpload = onOpenPublicUpload
+                )
+            }
+
             // 1. Editable Business Phone & Email
             item {
                 Card(
@@ -999,13 +1067,13 @@ fun AccountSettingsScreen(
                             color = TextSecondary
                         )
 
-                        SwitchRow("Camera (Product Photos)", settings.mediaCameraEnabled) {
+                        SwitchRow("Camera Access (Product Photos)", settings.mediaCameraEnabled) {
                             viewModel.setMediaOptionEnabled("camera", it)
                         }
-                        SwitchRow("Gallery (Photos & Videos)", settings.mediaGalleryEnabled) {
+                        SwitchRow("Gallery Access (Photos & Videos)", settings.mediaGalleryEnabled) {
                             viewModel.setMediaOptionEnabled("gallery", it)
                         }
-                        SwitchRow("File Manager (Images, Videos & Audio)", settings.mediaFileManagerEnabled) {
+                        SwitchRow("File Access (Documents, Images, Video & Audio)", settings.mediaFileManagerEnabled) {
                             viewModel.setMediaOptionEnabled("file_manager", it)
                         }
                         SwitchRow("Video Recording (With Audio)", settings.mediaVideoRecordEnabled) {
@@ -1030,7 +1098,10 @@ fun AccountSettingsScreen(
                             fileManagerEnabled = settings.mediaFileManagerEnabled,
                             videoRecordEnabled = settings.mediaVideoRecordEnabled,
                             audioRecordEnabled = settings.mediaAudioRecordEnabled,
-                            onConfirmPublishPublicly = { ids -> viewModel.confirmPublishMediaPublicly(ids) }
+                            onConfirmPublishPublicly = { ids -> viewModel.confirmPublishMediaPublicly(ids) },
+                            onMarkPermissionRequested = { cam, mic ->
+                                viewModel.markMediaPermissionRequested(camera = cam, mic = mic)
+                            }
                         )
 
                         Button(
@@ -1054,7 +1125,8 @@ fun AccountSettingsScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
                     border = BorderStroke(1.dp, CardBorder),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("logo_customization_card")
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Business Logo & App Icon Customization", style = MaterialTheme.typography.titleMedium, color = MagentaPrimary)
@@ -1062,26 +1134,63 @@ fun AccountSettingsScreen(
                             BusinessLogoView(
                                 logoUri = pendingLogoUri?.toString() ?: settings.businessLogoUri,
                                 shapeType = selectedShape,
-                                size = 56.dp
+                                size = 60.dp
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = {
-                                        logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    }) { Text("Select Logo") }
-                                    TextButton(onClick = {
-                                        pendingLogoUri = null
-                                        viewModel.resetBusinessLogo()
-                                    }) { Text("Reset") }
-                                }
-                                Text("Preview updates immediately across app", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Official Brand Logo", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text("Select from Camera, Gallery, or File Manager anytime — updates immediately across app.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.markMediaPermissionRequested(camera = true, mic = false)
+                                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.CAMERA
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        val out = DeviceActions.createCameraOutputUri(context)
+                                        pendingCamLogoUri = out
+                                        logoCameraLauncher.launch(out)
+                                    } else {
+                                        logoCamPermLauncher.launch(Manifest.permission.CAMERA)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("select_logo_camera_btn")
+                            ) { Text("Camera") }
+                            OutlinedButton(
+                                onClick = {
+                                    logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("select_logo_gallery_btn")
+                            ) { Text("Gallery") }
+                            OutlinedButton(
+                                onClick = {
+                                    logoFilePicker.launch(arrayOf("image/*"))
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("select_logo_file_btn")
+                            ) { Text("Image File") }
+                            TextButton(
+                                onClick = {
+                                    pendingLogoUri = null
+                                    selectedShape = "CIRCLE"
+                                    viewModel.resetBusinessLogo()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("reset_logo_btn")
+                            ) { Text("Reset Official") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("CIRCLE", "ROUNDED", "BADGE").forEach { sh ->
                                 FilterChip(
                                     selected = selectedShape == sh,
-                                    onClick = { selectedShape = sh },
+                                    onClick = {
+                                        selectedShape = sh
+                                        viewModel.updateBusinessLogo(pendingLogoUri, sh)
+                                    },
                                     label = { Text(sh) }
                                 )
                             }
@@ -1089,13 +1198,13 @@ fun AccountSettingsScreen(
                         Button(
                             onClick = { viewModel.updateBusinessLogo(pendingLogoUri, selectedShape) },
                             colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save & Apply Business Logo") }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) { Text("Save & Apply Business Logo", color = Color.White) }
 
                         HorizontalDivider()
                         Text("Installed Launcher Icon Theme", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("DEFAULT" to "Magenta", "FESTIVE" to "Festive Red", "ROYAL" to "Royal Plum").forEach { (preset, label) ->
+                            listOf("DEFAULT" to "Ivory Crest", "FESTIVE" to "Festive Red", "ROYAL" to "Royal Plum").forEach { (preset, label) ->
                                 FilterChip(
                                     selected = settings.launcherPreset == preset,
                                     onClick = { viewModel.applyAppLauncherPreset(preset) },

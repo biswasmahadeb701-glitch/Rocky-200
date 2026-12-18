@@ -80,7 +80,7 @@ fun BusinessLogoView(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(MagentaPrimary),
+            .background(Color.Transparent),
         contentAlignment = Alignment.Center
     ) {
         if (!logoUri.isNullOrBlank()) {
@@ -88,14 +88,14 @@ fun BusinessLogoView(
                 model = logoUri,
                 contentDescription = "Business Logo",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Fit
             )
         } else {
             Image(
                 painter = painterResource(id = R.drawable.img_app_icon_fg),
                 contentDescription = "Mahadeb Rajlakshi Biswas Subhom Logo",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Fit
             )
         }
     }
