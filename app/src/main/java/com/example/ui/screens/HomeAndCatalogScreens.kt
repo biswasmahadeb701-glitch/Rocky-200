@@ -63,7 +63,7 @@ fun HomeScreen(
     onOpenCart: () -> Unit,
     onOpenProductDetail: (Long) -> Unit,
     onOpenSupplierStudio: () -> Unit,
-    onOpenDeliveryPartner: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -243,6 +243,17 @@ fun HomeScreen(
                             )
                         }
                     }
+
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("home_settings_gear_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "My Application Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -403,13 +414,6 @@ fun HomeScreen(
                                     container = MagentaLightContainer,
                                     tint = MagentaPrimary,
                                     onClick = onOpenSupplierStudio
-                                )
-                                QuickActionPill(
-                                    icon = Icons.Outlined.DeliveryDining,
-                                    label = AppStrings.get(lang, "delivery_partner"),
-                                    container = Color(0xFFE0F2FE),
-                                    tint = Color(0xFF0369A1),
-                                    onClick = onOpenDeliveryPartner
                                 )
                                 QuickActionPill(
                                     icon = Icons.Outlined.Chat,

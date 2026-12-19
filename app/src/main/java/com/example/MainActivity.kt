@@ -288,7 +288,7 @@ fun SubhomBazaarRoot(
                                                     onOpenCart = { pushRoute(AppRoute.Cart) },
                                                     onOpenProductDetail = { pushRoute(AppRoute.ProductDetail(it)) },
                                                     onOpenSupplierStudio = { pushRoute(AppRoute.Supplier) },
-                                                    onOpenDeliveryPartner = { pushRoute(AppRoute.DeliveryPartner) }
+                                                    onOpenSettings = { pushRoute(AppRoute.AccountSettings(focusSocialSection = false)) }
                                                 )
 
                                                 MainTab.CATEGORIES -> CategoriesScreen(
@@ -379,7 +379,8 @@ fun SubhomBazaarRoot(
                         onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
                         onOpenProductListing = { pushRoute(AppRoute.ProductListing) },
                         onOpenResellDashboard = { pushRoute(AppRoute.ResellDashboard) },
-                        onOpenAdminConsole = { pushRoute(AppRoute.AdminCommandAndHealth(0)) }
+                        onOpenAdminConsole = { pushRoute(AppRoute.AdminCommandAndHealth(0)) },
+                        onOpenDeliveryPartner = { pushRoute(AppRoute.DeliveryPartner) }
                     )
                 }
 
@@ -390,6 +391,7 @@ fun SubhomBazaarRoot(
                         focusLogoSection = currentRoute.focusLogoSection,
                         onOpenPublicUpload = { pushRoute(AppRoute.Supplier) },
                         onOpenAdminConsole = { pushRoute(AppRoute.AdminCommandAndHealth(1)) },
+                        onOpenDeliveryPartner = { pushRoute(AppRoute.DeliveryPartner) },
                         onBack = ::popRoute
                     )
                 }

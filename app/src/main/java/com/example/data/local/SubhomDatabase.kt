@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
         SystemHealthLogEntity::class,
         ConfigCheckpointEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class SubhomDatabase : RoomDatabase() {
@@ -221,6 +221,17 @@ abstract class SubhomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE delivery_partners SET fullName = 'Mahadev Rajlaxmi Biswas' WHERE fullName = 'Subhom Express Kolkata'"
+                )
+                db.execSQL(
+                    "UPDATE orders SET deliveryPartnerName = 'Mahadev Rajlaxmi Biswas' WHERE deliveryPartnerName = 'Subhom Express Kolkata'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SubhomDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -235,7 +246,8 @@ abstract class SubhomDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .addCallback(SeedCallback())
                     .build()
@@ -432,7 +444,7 @@ abstract class SubhomDatabase : RoomDatabase() {
 
             dao.insertDeliveryPartner(
                 DeliveryPartnerEntity(
-                    fullName = "Subhom Express Kolkata",
+                    fullName = "Mahadev Rajlaxmi Biswas",
                     phone = "9073858424",
                     vehicleType = "Two-Wheeler & Mini Van",
                     licenseNumber = "WB-02-DL-2026901",

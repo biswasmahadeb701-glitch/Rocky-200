@@ -63,7 +63,7 @@ data class OrderEntity(
     val orderStatus: String,   // "Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Return Requested"
     val shippingAddress: String,
     val shippingScope: String = "Domestic (India)", // or "International"
-    val deliveryPartnerName: String = "Subhom Express Kolkata",
+    val deliveryPartnerName: String = "Mahadev Rajlaxmi Biswas",
     val gstInvoiceNumber: String,
     val sellerGstinOrEid: String = "19AABCM1234F1Z5",
     val createdAtMillis: Long = System.currentTimeMillis()

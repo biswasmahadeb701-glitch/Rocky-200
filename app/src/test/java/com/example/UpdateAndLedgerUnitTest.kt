@@ -554,4 +554,35 @@ class UpdateAndLedgerUnitTest {
         assertFalse(failReport.allPassed)
         assertEquals(3, failReport.checks.count { !it.passed })
     }
+
+    @Test
+    fun `partner display formatter replaces legacy name and separates pin codes from All India`() {
+        assertEquals(
+            "Mahadev Rajlaxmi Biswas",
+            com.example.util.PartnerDisplayFormatter.normalizePartnerName("Subhom Express Kolkata")
+        )
+        assertEquals(
+            "Mahadev Rajlaxmi Biswas",
+            com.example.util.PartnerDisplayFormatter.normalizePartnerName("  subhom express kolkata ")
+        )
+        assertEquals(
+            "Mahadev Rajlaxmi Biswas",
+            com.example.util.PartnerDisplayFormatter.normalizePartnerName("")
+        )
+        assertEquals(
+            "Custom Partner",
+            com.example.util.PartnerDisplayFormatter.normalizePartnerName("Custom Partner")
+        )
+        assertEquals(
+            "700001, 700091, 711101",
+            com.example.util.PartnerDisplayFormatter.extractPinCodes("700001, 700091, 711101, All India")
+        )
+        assertTrue(
+            com.example.util.PartnerDisplayFormatter.shouldShowAllIndia("700001, 700091, 711101, All India")
+        )
+        assertFalse(
+            com.example.util.PartnerDisplayFormatter.shouldShowAllIndia("700001, 700091")
+        )
+    }
 }
+

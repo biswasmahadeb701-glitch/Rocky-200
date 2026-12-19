@@ -33,21 +33,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.data.local.MediaAssetEntity
 import com.example.media.CopiedMediaInfo
 import com.example.media.MediaKind
 import com.example.media.MediaStorageHelper
+import com.example.media.PermissionAccessStatus
 import com.example.media.UploadStatus
 import com.example.media.VoiceAudioRecorder
+import com.example.media.resolvePermissionStatus
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun MediaUploadStudioCard(
     assets: List<MediaAssetEntity>,
@@ -69,11 +76,26 @@ fun MediaUploadStudioCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper) {
+            if (ctx is android.app.Activity) break
+            ctx = ctx.baseContext
+        }
+        ctx as? android.app.Activity
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var permCameraRequested by remember { mutableStateOf(false) }
+    var permMicRequested by remember { mutableStateOf(false) }
     var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
     var replaceTargetId by remember { mutableStateOf<Long?>(null) }
     var previewAsset by remember { mutableStateOf<MediaAssetEntity?>(null) }
     var permissionGuideText by remember { mutableStateOf<String?>(null) }
+    var deniedInlineMessage by remember { mutableStateOf<String?>(null) }
     var showConfirmPublicDialog by remember { mutableStateOf(false) }
+    var showMediaAccessSheet by remember { mutableStateOf(false) }
 
     // Voice Audio Recording State
     val voiceRecorder = remember { VoiceAudioRecorder(context) }
@@ -83,6 +105,42 @@ fun MediaUploadStudioCard(
     DisposableEffect(Unit) {
         onDispose {
             voiceRecorder.cancelRecording()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val camGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
+    val micGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+    val camRationale = remember(refreshTick, activity) {
+        activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+    val micRationale = remember(refreshTick, activity) {
+        activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+    }
+
+    val cameraStatus = resolvePermissionStatus(camGranted, permCameraRequested, camRationale)
+    val videoStatus = resolvePermissionStatus(camGranted && micGranted, permCameraRequested || permMicRequested, camRationale || micRationale)
+    val audioStatus = resolvePermissionStatus(micGranted, permMicRequested, micRationale)
+    // Play-policy compliant: Android Photo Picker & SAF File Manager require zero runtime storage permissions.
+    val galleryStatus = PermissionAccessStatus.ALLOWED
+    val fileManagerStatus = PermissionAccessStatus.ALLOWED
+
+    LaunchedEffect(camGranted, micGranted) {
+        if (camGranted && micGranted) {
+            deniedInlineMessage = null
         }
     }
 
@@ -97,11 +155,27 @@ fun MediaUploadStudioCard(
     }
 
     // Launchers
-    val galleryMultiLauncher = rememberLauncherForActivityResult(
+    val galleryImagesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            onStageUris(uris, null)
+            onStageUris(uris, MediaKind.PHOTO)
+        }
+    }
+
+    val galleryVideosLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onStageUris(uris, MediaKind.VIDEO)
+        }
+    }
+
+    val audioFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onStageUris(uris, MediaKind.AUDIO)
         }
     }
 
@@ -143,21 +217,52 @@ fun MediaUploadStudioCard(
         }
     }
 
+    val allowAllPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        permCameraRequested = true
+        permMicRequested = true
+        refreshTick++
+        val camOk = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (camOk && micOk) {
+            deniedInlineMessage = null
+            onShowMessage("All media access permissions granted!")
+        } else {
+            val missing = buildList {
+                if (!camOk) add("Camera")
+                if (!micOk) add("Microphone")
+            }.joinToString(" & ")
+            val msg = "$missing permission was denied. Open Settings > Apps > Permissions to enable it, or use Gallery / File Manager."
+            deniedInlineMessage = msg
+            permissionGuideText = msg
+        }
+    }
+
     val photoPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        permCameraRequested = true
+        refreshTick++
         if (granted) {
             val out = MediaStorageHelper.createCameraCaptureUri(context, MediaKind.PHOTO)
             pendingCaptureUri = out
             takePhotoLauncher.launch(out)
         } else {
-            permissionGuideText = "Camera permission is required to capture product photos. Enable Camera in Android Settings or select photos from Gallery / File Manager."
+            val msg = "Camera permission is required to capture product photos. Enable Camera in Application Settings > Permissions or select photos from Gallery / File Manager."
+            deniedInlineMessage = msg
+            permissionGuideText = msg
         }
     }
 
     val videoPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        permCameraRequested = true
+        permMicRequested = true
+        refreshTick++
         val camOk = results[Manifest.permission.CAMERA] == true
         val micOk = results[Manifest.permission.RECORD_AUDIO] == true
         if (camOk && micOk) {
@@ -165,56 +270,86 @@ fun MediaUploadStudioCard(
             pendingCaptureUri = out
             recordVideoLauncher.launch(out)
         } else {
-            permissionGuideText = "Camera and Microphone permissions are required to record videos with audio. Please allow both in Settings or pick existing videos from Gallery."
+            val msg = "Camera and Microphone permissions are required to record videos with audio. Enable both in Application Settings > Permissions or pick videos from Gallery."
+            deniedInlineMessage = msg
+            permissionGuideText = msg
         }
     }
 
     val audioPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        permMicRequested = true
+        refreshTick++
         if (granted) {
             voiceRecorder.startRecording()
                 .onSuccess { isRecordingAudio = true }
                 .onFailure { onShowMessage(it.message ?: "Unable to start microphone recording") }
         } else {
-            permissionGuideText = "Microphone permission is required to record product audio. Allow Microphone in Settings or upload an audio file from File Manager."
+            val msg = "Microphone permission is required to record product audio. Enable Microphone in Application Settings > Permissions or select an audio file."
+            deniedInlineMessage = msg
+            permissionGuideText = msg
         }
     }
 
     fun startPhotoCapture() {
-        val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        if (camGranted) {
+        val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasCam) {
             val out = MediaStorageHelper.createCameraCaptureUri(context, MediaKind.PHOTO)
             pendingCaptureUri = out
             takePhotoLauncher.launch(out)
         } else {
+            permCameraRequested = true
             onMarkPermissionRequested(true, false)
             photoPermLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     fun startVideoCapture() {
-        val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (camGranted && micGranted) {
+        val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasCam && hasMic) {
             val out = MediaStorageHelper.createCameraCaptureUri(context, MediaKind.VIDEO)
             pendingCaptureUri = out
             recordVideoLauncher.launch(out)
         } else {
+            permCameraRequested = true
+            permMicRequested = true
             onMarkPermissionRequested(true, true)
             videoPermLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
         }
     }
 
     fun startAudioRecording() {
-        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (micGranted) {
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
             voiceRecorder.startRecording()
                 .onSuccess { isRecordingAudio = true }
                 .onFailure { onShowMessage(it.message ?: "Unable to start microphone recording") }
         } else {
+            permMicRequested = true
             onMarkPermissionRequested(false, true)
             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun requestAllAccessPermissions() {
+        val missing = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.CAMERA)
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (missing.isEmpty()) {
+            deniedInlineMessage = null
+            onShowMessage("All Access granted: Camera, Video, Audio, Gallery & File Manager are ready.")
+        } else {
+            onMarkPermissionRequested(
+                missing.contains(Manifest.permission.CAMERA),
+                missing.contains(Manifest.permission.RECORD_AUDIO)
+            )
+            allowAllPermLauncher.launch(missing.toTypedArray())
         }
     }
 
@@ -283,6 +418,139 @@ fun MediaUploadStudioCard(
         )
     }
 
+    if (showMediaAccessSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMediaAccessSheet = false },
+            containerColor = SurfaceWhite,
+            modifier = Modifier.testTag("camera_media_access_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Camera & Media Access",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MagentaPrimary
+                )
+                Text(
+                    "Choose any capture, recording, gallery, or file action below",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(2.dp))
+
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.PhotoCamera,
+                    title = "Take Photos using Camera",
+                    subtitle = "Capture high-quality product photos",
+                    enabled = cameraEnabled,
+                    testTag = "media_action_take_photo",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (cameraEnabled) startPhotoCapture()
+                        else onShowMessage("Camera is turned off in Settings > Media Upload Options.")
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.Videocam,
+                    title = "Record Videos",
+                    subtitle = "Capture product demo videos with audio",
+                    enabled = videoRecordEnabled,
+                    testTag = "media_action_record_video",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (videoRecordEnabled) startVideoCapture()
+                        else onShowMessage("Video Recording is turned off in Settings > Media Upload Options.")
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.PhotoLibrary,
+                    title = "Select Photos from Gallery",
+                    subtitle = "Pick one or more photos from your gallery",
+                    enabled = galleryEnabled,
+                    testTag = "media_action_pick_photos",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (galleryEnabled) {
+                            galleryImagesLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        } else {
+                            onShowMessage("Gallery is turned off in Settings > Media Upload Options.")
+                        }
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.VideoLibrary,
+                    title = "Select Videos from Gallery",
+                    subtitle = "Pick existing videos from your gallery",
+                    enabled = galleryEnabled,
+                    testTag = "media_action_pick_videos",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (galleryEnabled) {
+                            galleryVideosLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        } else {
+                            onShowMessage("Gallery is turned off in Settings > Media Upload Options.")
+                        }
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = "Browse and Select Files",
+                    subtitle = "Images, videos, audio, PDFs & documents",
+                    enabled = fileManagerEnabled,
+                    testTag = "media_action_browse_files",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (fileManagerEnabled) {
+                            fileManagerLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/*"))
+                        } else {
+                            onShowMessage("File Manager is turned off in Settings > Media Access.")
+                        }
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.Mic,
+                    title = "Record Audio",
+                    subtitle = "Record a voice note using your microphone",
+                    enabled = audioRecordEnabled && !isRecordingAudio,
+                    testTag = "media_action_record_audio",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (!audioRecordEnabled) {
+                            onShowMessage("Audio Recording is turned off in Settings > Media Upload Options.")
+                        } else if (!isRecordingAudio) {
+                            startAudioRecording()
+                        }
+                    }
+                )
+                MediaActionSheetRow(
+                    icon = Icons.Outlined.AudioFile,
+                    title = "Select Audio Files",
+                    subtitle = "Choose saved MP3, WAV or M4A audio files",
+                    enabled = fileManagerEnabled,
+                    testTag = "media_action_select_audio",
+                    onClick = {
+                        showMediaAccessSheet = false
+                        if (fileManagerEnabled) {
+                            audioFileLauncher.launch(arrayOf("audio/*"))
+                        } else {
+                            onShowMessage("File Manager is turned off in Settings > Media Access.")
+                        }
+                    }
+                )
+            }
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
         border = BorderStroke(1.dp, CardBorder),
@@ -322,101 +590,155 @@ fun MediaUploadStudioCard(
                 }
             }
 
-            // Capture / Pick / Record Actions (48.dp touch targets, adaptive FlowRow)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+            // ALL ACCESS section (Camera, Video, Audio, Gallery, File Manager)
+            Surface(
+                color = BackgroundSoft,
+                border = BorderStroke(1.dp, MagentaPrimary.copy(alpha = 0.28f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("media_all_access_section")
             ) {
-                OutlinedButton(
-                    onClick = {
-                        if (cameraEnabled) startPhotoCapture()
-                        else onShowMessage("Camera is turned off in Settings > Media Upload Options.")
-                    },
-                    enabled = cameraEnabled,
-                    border = BorderStroke(1.dp, if (cameraEnabled) MagentaPrimary else CardBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media_take_photo_btn")
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = if (cameraEnabled) MagentaPrimary else TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Camera Photo", color = if (cameraEnabled) MagentaPrimary else TextSecondary)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        if (videoRecordEnabled) startVideoCapture()
-                        else onShowMessage("Video Recording is turned off in Settings > Media Upload Options.")
-                    },
-                    enabled = videoRecordEnabled,
-                    border = BorderStroke(1.dp, if (videoRecordEnabled) MagentaPrimary else CardBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media_record_video_btn")
-                ) {
-                    Icon(Icons.Outlined.Videocam, contentDescription = null, tint = if (videoRecordEnabled) MagentaPrimary else TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Video Recording", color = if (videoRecordEnabled) MagentaPrimary else TextSecondary)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        if (galleryEnabled) {
-                            galleryMultiLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.VerifiedUser,
+                                contentDescription = "All Access",
+                                tint = MagentaPrimary,
+                                modifier = Modifier.size(18.dp)
                             )
-                        } else {
-                            onShowMessage("Gallery is turned off in Settings > Media Upload Options.")
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "ALL ACCESS",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MagentaPrimary
+                            )
                         }
-                    },
-                    enabled = galleryEnabled,
-                    border = BorderStroke(1.dp, if (galleryEnabled) MagentaPrimary else CardBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media_gallery_multi_btn")
-                ) {
-                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = if (galleryEnabled) MagentaPrimary else TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Gallery", color = if (galleryEnabled) MagentaPrimary else TextSecondary)
-                }
+                        if (camGranted && micGranted) {
+                            Surface(color = SuccessContainer, shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    "All Ready",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SuccessGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
 
-                OutlinedButton(
-                    onClick = {
-                        if (fileManagerEnabled) {
-                            fileManagerLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/*"))
-                        } else {
-                            onShowMessage("File Manager is turned off in Settings > Media Access.")
-                        }
-                    },
-                    enabled = fileManagerEnabled,
-                    border = BorderStroke(1.dp, if (fileManagerEnabled) MagentaPrimary else CardBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media_file_manager_btn")
-                ) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = if (fileManagerEnabled) MagentaPrimary else TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("File Manager", color = if (fileManagerEnabled) MagentaPrimary else TextSecondary)
-                }
+                    // Camera, Video & Audio quick access row grouped at the top
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        QuickTopAccessTile(
+                            icon = Icons.Outlined.PhotoCamera,
+                            label = "Camera",
+                            granted = camGranted,
+                            modifier = Modifier.weight(1f),
+                            onClick = { if (cameraEnabled) startPhotoCapture() else onShowMessage("Camera is turned off in Settings.") }
+                        )
+                        QuickTopAccessTile(
+                            icon = Icons.Outlined.Videocam,
+                            label = "Video",
+                            granted = camGranted && micGranted,
+                            modifier = Modifier.weight(1f),
+                            onClick = { if (videoRecordEnabled) startVideoCapture() else onShowMessage("Video Recording is turned off in Settings.") }
+                        )
+                        QuickTopAccessTile(
+                            icon = Icons.Outlined.Mic,
+                            label = "Audio File",
+                            granted = micGranted,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (fileManagerEnabled) audioFileLauncher.launch(arrayOf("audio/*"))
+                                else onShowMessage("File Manager is turned off in Settings.")
+                            }
+                        )
+                    }
 
-                OutlinedButton(
-                    onClick = {
-                        if (!audioRecordEnabled) {
-                            onShowMessage("Audio Recording is turned off in Settings > Media Upload Options.")
-                        } else if (!isRecordingAudio) {
-                            startAudioRecording()
+                    // Compact list of all 5 required media access permissions
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AccessPermissionPill("Camera Access", cameraStatus)
+                        AccessPermissionPill("Video Access", videoStatus)
+                        AccessPermissionPill("Audio Access", audioStatus)
+                        AccessPermissionPill("Gallery Access", galleryStatus)
+                        AccessPermissionPill("File Manager Access", fileManagerStatus)
+                    }
+
+                    if (!deniedInlineMessage.isNullOrBlank()) {
+                        Surface(
+                            color = Color(0xFFFEE2E2),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = deniedInlineMessage!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ErrorRed,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { openAppPermissionSettings(context) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Settings", color = ErrorRed, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+                            }
                         }
-                    },
-                    enabled = audioRecordEnabled && !isRecordingAudio,
-                    border = BorderStroke(1.dp, if (audioRecordEnabled) MagentaPrimary else CardBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media_record_audio_btn")
-                ) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null, tint = if (audioRecordEnabled) MagentaPrimary else TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Audio Recording", color = if (audioRecordEnabled) MagentaPrimary else TextSecondary)
+                    }
+
+                    // Single "Allow All Access" button
+                    Button(
+                        onClick = { requestAllAccessPermissions() },
+                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("allow_all_access_btn")
+                    ) {
+                        Icon(Icons.Outlined.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (camGranted && micGranted) "All Access Enabled" else "Allow All Access",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // Single unified "Camera & Media Access" button opening all 7 features
+                    OutlinedButton(
+                        onClick = { showMediaAccessSheet = true },
+                        border = BorderStroke(1.2.dp, MagentaPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("camera_media_access_btn")
+                    ) {
+                        Icon(Icons.Outlined.PermMedia, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Camera & Media Access", color = MagentaPrimary, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
@@ -991,3 +1313,149 @@ private fun AudioPlayerPreviewBox(localUri: String, durationMs: Long) {
         }
     }
 }
+
+@Composable
+private fun QuickTopAccessTile(
+    icon: ImageVector,
+    label: String,
+    granted: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = SurfaceWhite,
+        border = BorderStroke(1.dp, if (granted) SuccessGreen.copy(alpha = 0.5f) else CardBorder),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.heightIn(min = 52.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (granted) SuccessGreen else MagentaPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccessPermissionPill(
+    label: String,
+    status: PermissionAccessStatus
+) {
+    val (bg, fg) = when (status) {
+        PermissionAccessStatus.ALLOWED -> SuccessContainer to SuccessGreen
+        PermissionAccessStatus.DENIED -> Color(0xFFFEE2E2) to ErrorRed
+        PermissionAccessStatus.NOT_GRANTED -> Color(0xFFFEF3C7) to WarningAmber
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Icon(
+                imageVector = when (status) {
+                    PermissionAccessStatus.ALLOWED -> Icons.Outlined.CheckCircle
+                    PermissionAccessStatus.DENIED -> Icons.Outlined.ErrorOutline
+                    PermissionAccessStatus.NOT_GRANTED -> Icons.Outlined.Schedule
+                },
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "$label • ${status.label}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaActionSheetRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = true,
+        color = BackgroundSoft,
+        border = BorderStroke(1.dp, if (enabled) CardBorder else CardBorder.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (enabled) MagentaLightContainer else CardBorder.copy(alpha = 0.4f))
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (enabled) MagentaPrimary else TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (enabled) TextPrimary else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = if (enabled) MagentaPrimary else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+

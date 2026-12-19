@@ -407,7 +407,7 @@ fun OrdersScreen(viewModel: MainViewModel) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(ord.itemsSummary, style = MaterialTheme.typography.bodyMedium)
                         Text("₹${ord.totalAmountInr.toInt()} • ${ord.paymentMethod} (${ord.paymentStatus})", style = MaterialTheme.typography.labelLarge)
-                        Text("${ord.shippingScope} • Partner: ${ord.deliveryPartnerName}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("${ord.shippingScope} • Partner: ${com.example.util.PartnerDisplayFormatter.normalizePartnerName(ord.deliveryPartnerName)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

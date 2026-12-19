@@ -62,7 +62,8 @@ fun AccountScreen(
     onOpenPublicUpload: () -> Unit = onOpenSupplierOnboarding,
     onOpenProductListing: () -> Unit = {},
     onOpenResellDashboard: () -> Unit = {},
-    onOpenAdminConsole: () -> Unit = {}
+    onOpenAdminConsole: () -> Unit = {},
+    onOpenDeliveryPartner: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -423,6 +424,12 @@ fun AccountScreen(
                     IconButton(onClick = onOpenCart) {
                         Icon(Icons.Outlined.ShoppingCart, contentDescription = "Cart")
                     }
+                    IconButton(
+                        onClick = onOpenAccountSettings,
+                        modifier = Modifier.testTag("account_settings_gear_button")
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "My Application Settings")
+                    }
                 }
             )
         }
@@ -598,6 +605,14 @@ fun AccountScreen(
                     badge = if (supStatus == "Verified") AppStrings.get(lang, "verified_badge") else AppStrings.get(lang, "incomplete_badge"),
                     onClick = onOpenSupplierOnboarding,
                     testTag = "become_supplier_row"
+                )
+            }
+            item {
+                AccountMenuRow(
+                    icon = Icons.Outlined.LocalShipping,
+                    title = AppStrings.get(lang, "delivery_partner"),
+                    onClick = onOpenDeliveryPartner,
+                    testTag = "delivery_partner_row"
                 )
             }
             item {
@@ -845,6 +860,7 @@ fun AccountSettingsScreen(
     focusLogoSection: Boolean = false,
     onOpenPublicUpload: () -> Unit = {},
     onOpenAdminConsole: () -> Unit = {},
+    onOpenDeliveryPartner: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -949,8 +965,8 @@ fun AccountSettingsScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(focusSocialSection, focusLogoSection) {
         when {
-            focusLogoSection -> listState.animateScrollToItem(4)
-            focusSocialSection -> listState.animateScrollToItem(2)
+            focusLogoSection -> listState.animateScrollToItem(5)
+            focusSocialSection -> listState.animateScrollToItem(3)
         }
     }
 
@@ -964,7 +980,7 @@ fun AccountSettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                title = { Text("Account Settings", fontWeight = FontWeight.Bold) }
+                title = { Text("My Application Settings", fontWeight = FontWeight.Bold) }
             )
         }
     ) { innerPadding ->
@@ -976,6 +992,61 @@ fun AccountSettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // Delivery Partner menu item (moved from Home Page into My Application Settings)
+            item {
+                Card(
+                    onClick = onOpenDeliveryPartner,
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, MagentaPrimary.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("settings_delivery_partner_item")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MagentaLightContainer)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeliveryDining,
+                                contentDescription = "Delivery Partner",
+                                tint = MagentaPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Delivery Partner",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Open delivery partner dashboard & order dispatch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = "Open Delivery Partner",
+                            tint = MagentaPrimary
+                        )
+                    }
+                }
+            }
+
             // 0. Dedicated Upper-Left Media Access & Permissions (Camera, Video, Audio, Gallery, Files)
             item {
                 MediaAccessPermissionsCard(

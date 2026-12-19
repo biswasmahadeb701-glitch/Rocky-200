@@ -35,6 +35,7 @@ import com.example.ui.components.rememberMediaPickerController
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MainViewModel
 import com.example.util.DeviceActions
+import com.example.util.PartnerDisplayFormatter
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -483,15 +484,20 @@ fun DeliveryPartnerScreen(
 
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var vehicle by remember { mutableStateOf("Two-Wheeler") }
-    var license by remember { mutableStateOf("") }
-    var pincodes by remember { mutableStateOf("700001, 700091") }
+    var vehicle by remember { mutableStateOf("") }
+
+    val activeCount = remember(orders) {
+        orders.count { it.orderStatus != "Delivered" && it.orderStatus != "Return Requested" }
+    }
+    val deliveredCount = remember(orders) {
+        orders.count { it.orderStatus == "Delivered" }
+    }
 
     Scaffold(
         containerColor = BackgroundSoft,
         topBar = {
             TopAppBar(
-                title = { Text("Delivery Partner & Dispatch", fontWeight = FontWeight.Bold) },
+                title = { Text("Delivery Partner", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("delivery_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -509,57 +515,85 @@ fun DeliveryPartnerScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.LocalShipping, contentDescription = null, tint = MagentaPrimary)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Register as Delivery Partner", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Number") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = vehicle, onValueChange = { vehicle = it }, label = { Text("Vehicle Type (Bike / Van / Cycle)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = license, onValueChange = { license = it }, label = { Text("Driving License / ID Number") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = pincodes, onValueChange = { pincodes = it }, label = { Text("Service Pincodes / Areas") }, modifier = Modifier.fillMaxWidth())
-                    Button(
-                        onClick = {
-                            if (name.isNotBlank() && phone.isNotBlank()) {
-                                viewModel.registerDeliveryPartner(name.trim(), phone.trim(), vehicle.trim(), license.trim(), pincodes.trim())
-                                name = ""
-                                phone = ""
-                                license = ""
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MagentaPrimary),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Create Delivery Partner Account", color = Color.White) }
-                }
+            // Delivery Partner Dashboard Summary
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                DeliveryStatCard(
+                    label = "Total Orders",
+                    value = orders.size.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+                DeliveryStatCard(
+                    label = "Active",
+                    value = activeCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+                DeliveryStatCard(
+                    label = "Delivered",
+                    value = deliveredCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Text("Registered Partners (${partners.size})", fontWeight = FontWeight.Bold)
-            partners.forEach { partner ->
-                Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                border = BorderStroke(1.dp, CardBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("delivery_partner_details_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(partner.fullName, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.width(4.dp))
-                                Icon(Icons.Filled.Verified, contentDescription = null, tint = MagentaPrimary, modifier = Modifier.size(15.dp))
-                            }
-                            Text("${partner.vehicleType} • ${partner.phone}", fontSize = 12.sp, color = TextSecondary)
-                            Text("Areas: ${partner.servicePincodes} • COD Held: ₹${partner.codCollectedInr.roundToInt()}", fontSize = 11.sp, color = TextSecondary)
-                        }
-                        Switch(
-                            checked = partner.isAvailable,
-                            onCheckedChange = { viewModel.togglePartnerAvailability(partner) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MagentaPrimary)
+                        Icon(
+                            imageVector = Icons.Filled.LocalShipping,
+                            contentDescription = "Delivery truck",
+                            tint = MagentaPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Delivery Partner Details",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
                         )
                     }
+
+                    NumberedPartnerDetailRow(
+                        number = "1.",
+                        label = "Full Name",
+                        value = name,
+                        placeholder = "Enter full name",
+                        onValueChange = { name = it },
+                        testTag = "partner_detail_name_input"
+                    )
+                    NumberedPartnerDetailRow(
+                        number = "2.",
+                        label = "Mobile Number",
+                        value = phone,
+                        placeholder = "Enter mobile number",
+                        onValueChange = { phone = it },
+                        testTag = "partner_detail_phone_input"
+                    )
+                    NumberedPartnerDetailRow(
+                        number = "3.",
+                        label = "Two-Wheeler (Number)",
+                        value = vehicle,
+                        placeholder = "Enter two-wheeler number",
+                        onValueChange = { vehicle = it },
+                        testTag = "partner_detail_vehicle_input"
+                    )
                 }
             }
 
@@ -567,7 +601,11 @@ fun DeliveryPartnerScreen(
                 HorizontalDivider(color = CardBorder)
                 Text("Assign Orders to Delivery Partner", fontWeight = FontWeight.Bold)
                 orders.forEach { ord ->
-                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceWhite), border = BorderStroke(1.dp, CardBorder)) {
+                    val assignedDisplay = PartnerDisplayFormatter.normalizePartnerName(ord.deliveryPartnerName)
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                        border = BorderStroke(1.dp, CardBorder)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -576,16 +614,143 @@ fun DeliveryPartnerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${ord.orderNumber} (${ord.orderStatus})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Assigned: ${ord.deliveryPartnerName}", fontSize = 12.sp, color = TextSecondary)
+                                Text("Assigned: $assignedDisplay", fontSize = 12.sp, color = TextSecondary)
                             }
                             val firstAvail = partners.firstOrNull { it.isAvailable } ?: partners.first()
-                            OutlinedButton(onClick = { viewModel.assignDeliveryPartner(ord, firstAvail.fullName) }) {
-                                Text("Assign ${firstAvail.fullName.substringBefore(" ")}", fontSize = 11.sp, color = MagentaPrimary)
+                            val firstAvailName = PartnerDisplayFormatter.normalizePartnerName(firstAvail.fullName)
+                            OutlinedButton(onClick = { viewModel.assignDeliveryPartner(ord, firstAvailName) }) {
+                                Text("Assign ${firstAvailName.substringBefore(" ")}", fontSize = 11.sp, color = MagentaPrimary)
                             }
                         }
                     }
                 }
+            } else if (orders.isEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocalShipping,
+                            contentDescription = null,
+                            tint = MagentaPrimary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = "No Orders Assigned Yet",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Orders ready for dispatch will appear here automatically.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DeliveryStatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+        border = BorderStroke(1.dp, CardBorder),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 8.dp)
+        ) {
+            Text(
+                text = value,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MagentaPrimary
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = TextSecondary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun NumberedPartnerDetailRow(
+    number: String,
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    testTag: String
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = number,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                modifier = Modifier.width(24.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary
+            )
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    fontSize = 14.sp,
+                    color = TextSecondary
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = SurfaceWhite,
+                unfocusedContainerColor = SurfaceWhite,
+                focusedBorderColor = MagentaPrimary,
+                unfocusedBorderColor = CardBorder,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp)
+                .heightIn(min = 48.dp)
+                .testTag(testTag)
+        )
     }
 }
